@@ -6,6 +6,7 @@
 // minúsculas, socket.remoteAddress) y escribe lo que esto devuelve.
 import * as auth from './auth.js';
 import { rutas } from './web/rutas.js';
+import * as ensayo from './lib/ensayo.js';
 import * as varias from './web/paginas/varias.js';
 import {
   ErrorNegocio,
@@ -28,11 +29,17 @@ export async function atender({ req, url, leerCuerpo }) {
   const ruta = decodeURIComponent(url.pathname);
 
   const cookies = auth.leerCookies(req.headers.cookie);
-  const usuario = auth.usuarioDeSesion(cookies);
+  const coincidencia = buscarRuta(req.method, ruta);
+  let usuario = auth.usuarioDeSesion(cookies);
+  const cookiesDeIngreso = [];
+  if (!usuario && coincidencia && req.method === 'GET') {
+    // En ensayo, abrir cualquier pantalla ya deja adentro. En producción da siempre null.
+    usuario = ensayo.personaAutomatica(req, coincidencia.patron);
+    if (usuario) cookiesDeIngreso.push(auth.cookieSesion(usuario.id, { seguro: auth.origenDe(req).seguro }));
+  }
   const csrf = auth.tokenCsrf(usuario?.id);
   const avisos = leerAviso(cookies);
 
-  const coincidencia = buscarRuta(req.method, ruta);
   if (!coincidencia) {
     return responder(404, {
       html: varias.error({
@@ -89,7 +96,7 @@ export async function atender({ req, url, leerCuerpo }) {
 
   try {
     const resultado = await coincidencia.manejador(ctx);
-    return responder(200, resultado);
+    return responder(200, { ...resultado, cookies: [...cookiesDeIngreso, ...(resultado.cookies || [])] });
   } catch (error) {
     return manejarError({ error, ctx });
   }

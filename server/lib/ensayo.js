@@ -1,4 +1,5 @@
-// Ingreso directo al sitio de ensayo, sin enlace ni contraseña.
+// Ingreso directo al sitio de ensayo, sin enlace ni contraseña: abrir cualquier pantalla
+// entra como la primera Dirección ficticia, y en /sesion se elige otra persona.
 //
 // Sirve para mirar y probar con datos ficticios. Para que nunca abra producción tienen
 // que cumplirse tres condiciones a la vez, y cada una alcanza sola para cerrarlo:
@@ -28,6 +29,15 @@ export function personas(req) {
      ORDER BY CASE rol WHEN 'Direccion' THEN 0 WHEN 'Ayudante' THEN 1 ELSE 2 END, nombre`,
     FICTICIO,
   );
+}
+
+/** Las pantallas donde se elige cómo entrar: ahí no se entra solo. */
+const DE_INGRESO = ['sesion', 'entrar', 'registrarse'];
+
+/** Con quién se entra al abrir una pantalla sin sesión, o null fuera de ensayo. */
+export function personaAutomatica(req, patron) {
+  if (DE_INGRESO.includes(patron.split('/')[1])) return null;
+  return personas(req)[0] || null;
 }
 
 /** Devuelve a quién deja entrar. Fuera de ensayo contesta como si la pantalla no existiera. */

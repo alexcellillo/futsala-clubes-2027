@@ -94,7 +94,7 @@ export function pagina({
 <body>
   <a class="salto" href="#principal">Ir al contenido</a>
   ${esEnsayo()
-    ? html`<p class="cinta-ensayo"><strong>Sitio de ensayo.</strong> Los datos son ficticios. No cargues datos reales: cualquiera puede entrar.</p>`
+    ? html`<p class="cinta-ensayo"><strong>Sitio de ensayo.</strong> Los datos son ficticios. No cargues datos reales: cualquiera puede entrar. <a href="/sesion">Cambiar de rol</a></p>`
     : ''}
   <header class="encabezado">
     <a class="encabezado__marca" href="/">${MARCA}</a>

@@ -29,7 +29,8 @@ npm run ensayo enlace        # solo si hiciera falta: enlace para entrar como Di
   muestre. No se borra ni se copia.
 - Las claves quedan en `.env.ensayo`, que no se versiona. Si se pierde, borrarlo y
   volver a publicar crea otras; las sesiones abiertas en ensayo se cierran.
-- **Se entra sin enlace:** la pantalla de acceso ofrece las personas ficticias. Cualquiera
+- **Se entra sin enlace:** cualquier pantalla abre directamente como Dirección ficticia, y
+  con *Cambiar de rol* se prueban las otras personas. Cualquiera
   que tenga la dirección puede entrar y cambiar cosas, así que ahí no van datos reales.
   Producción no lo permite (ver `server/lib/ensayo.js`). Para cerrarlo, sacar
   `FUTSALA_ENSAYO` de `wrangler.toml` y volver a publicar ensayo.

@@ -220,6 +220,8 @@ a:hover { text-decoration-thickness: 2px; }
   font-size: 13px;
   text-align: center;
 }
+.usuario a.usuario__nombre { color: inherit; }
+.cinta-ensayo a { color: inherit; }
 .ensayo-personas { display: flex; flex-wrap: wrap; gap: 10px; }
 
 .franja {

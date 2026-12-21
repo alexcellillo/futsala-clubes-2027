@@ -163,7 +163,6 @@ function soloLectura(ctx) {
 // --- Inicio y sesión ---------------------------------------------------------
 
 function verInicio(ctx) {
-  if (!ctx.usuario && ensayo.ingresoDirecto(ctx.req)) return { redirect: '/sesion' };
   soloLectura(ctx);
   return {
     html: paginaInicio.render({ ...ctx, datos: consultas.inicio(ctx.usuario) }),

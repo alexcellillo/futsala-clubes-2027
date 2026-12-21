@@ -2432,6 +2432,17 @@ seccion('27. La misma aplicación corre en Cloudflare');
   ok('Declarado por error en producción, tampoco abre', !abre(await entrar('futsalagestion.com.ar', 'd')) && !abre(await entrar('nube.futsalagestion.com.ar', 'd')));
   ok('En ensayo entra la persona ficticia', abre(await entrar('ensayo.futsalagestion.com.ar', 'd')));
   ok('Pero nunca una persona real', !abre(await entrar('ensayo.futsalagestion.com.ar', 'real')));
+  const abrir = (host, ruta) =>
+    atender({
+      req: { method: 'GET', headers: { host }, socket: { remoteAddress: '127.0.0.1' } },
+      url: new URL(`https://${host}${ruta}`),
+      leerCuerpo: async () => '',
+    });
+  const directa = await abrir('ensayo.futsalagestion.com.ar', '/calendario?mes=2027-03');
+  ok('En ensayo, abrir el calendario entra solo y lo muestra', directa.estado === 200 && abre(directa) && String(directa.cuerpo).includes('data-calendario'));
+  ok('La pantalla para elegir persona no entra sola', !abre(await abrir('ensayo.futsalagestion.com.ar', '/sesion')));
+  const cerrada = await abrir('futsalagestion.com.ar', '/calendario');
+  ok('En producción, sin sesión, el calendario sigue cerrado', cerrada.estado === 403 && !abre(cerrada));
   ok('Ni se la ofrece', directo.personas(desde('ensayo.futsalagestion.com.ar')).map((p) => p.id).join() === 'd');
   ejecutar("UPDATE usuario SET activo = 0 WHERE id = 'd'");
   ok('Una persona inactiva no entra', !abre(await entrar('ensayo.futsalagestion.com.ar', 'd')));
