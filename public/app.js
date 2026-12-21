@@ -127,6 +127,7 @@ function abrirDialogo(contenido) {
   dialogo.append(contenido, cerrar);
   document.body.append(dialogo);
   dialogo.querySelectorAll('.cal-form').forEach(prepararFechas);
+  dialogo.querySelectorAll('[data-personas]').forEach(prepararPersonas);
   dialogo.showModal();
 }
 
@@ -136,6 +137,26 @@ function dentroDe(elemento, evento) {
 }
 
 document.querySelectorAll('.cal-form').forEach(prepararFechas);
+document.querySelectorAll('[data-personas]').forEach(prepararPersonas);
+
+// Buscador sobre la lista de personas. Sin JavaScript no aparece y la lista se ve entera.
+function prepararPersonas(grupo) {
+  const buscar = grupo.querySelector('input[type="search"]');
+  if (!buscar) return;
+  const limpio = (texto) => texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  buscar.hidden = false;
+  buscar.addEventListener('input', () => {
+    const pedido = limpio(buscar.value.trim());
+    for (const opcion of grupo.querySelectorAll('.casilla')) {
+      // Lo ya marcado queda siempre a la vista: si no, parecería que se perdió.
+      opcion.hidden = !opcion.querySelector('input').checked && !limpio(opcion.textContent).includes(pedido);
+    }
+  });
+  // Enter en el buscador mandaría el formulario a medio completar.
+  buscar.addEventListener('keydown', (evento) => {
+    if (evento.key === 'Enter') evento.preventDefault();
+  });
+}
 
 // Avisa en el momento lo que el servidor rechazaría, para no perder lo escrito.
 function prepararFechas(formulario) {

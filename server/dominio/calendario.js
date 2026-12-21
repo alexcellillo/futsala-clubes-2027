@@ -96,24 +96,33 @@ export function quitarResponsable(actor, unidad, usuarioId) {
 
 // --- Lectura -----------------------------------------------------------------
 
-function conUnidades(eventos) {
+/** Suma a cada fecha las otras unidades involucradas y las personas a cargo. */
+function completar(eventos) {
   if (eventos.length === 0) return eventos;
   const involucradas = new Map();
   for (const fila of todos('SELECT evento_id, unidad FROM evento_unidad')) {
     if (!involucradas.has(fila.evento_id)) involucradas.set(fila.evento_id, []);
     involucradas.get(fila.evento_id).push(fila.unidad);
   }
-  return eventos.map((e) => ({ ...e, involucradas: involucradas.get(e.id) || [] }));
+  const aCargo = new Map();
+  for (const { evento_id: eventoId, ...persona } of todos(
+    `SELECT r.evento_id, u.id, u.nombre, u.activo FROM evento_responsable r
+     JOIN usuario u ON u.id = r.usuario_id ORDER BY u.nombre`,
+  )) {
+    if (!aCargo.has(eventoId)) aCargo.set(eventoId, []);
+    aCargo.get(eventoId).push(persona);
+  }
+  return eventos.map((e) => ({ ...e, involucradas: involucradas.get(e.id) || [], responsables: aCargo.get(e.id) || [] }));
 }
 
 export function obtener(id) {
   const evento = uno('SELECT * FROM evento_calendario WHERE id = ?', id);
-  return evento ? conUnidades([evento])[0] : null;
+  return evento ? completar([evento])[0] : null;
 }
 
 /** Todo lo que toca el período, sin filtrar por unidad: los contadores necesitan el total. */
 export function entre(desde, hasta) {
-  return conUnidades(
+  return completar(
     todos(
       `SELECT * FROM evento_calendario WHERE desde <= ? AND hasta >= ?
        ORDER BY desde, julianday(hasta) - julianday(desde) DESC, hora, titulo`,
@@ -121,6 +130,16 @@ export function entre(desde, hasta) {
       desde,
     ),
   );
+}
+
+/**
+ * A quién se puede poner a cargo de una fecha: cualquier persona activa, también quien solo
+ * ve el calendario. Quien ya estaba y quedó inactivo sigue en la lista para no perderlo.
+ */
+export function asignables(evento = null) {
+  const activas = todos('SELECT id, nombre, activo FROM usuario WHERE activo = 1 ORDER BY nombre');
+  const inactivas = (evento?.responsables || []).filter((p) => p.activo !== 1);
+  return [...activas, ...inactivas];
 }
 
 /** Una fecha es de su unidad dueña y también de las involucradas. */
@@ -153,7 +172,7 @@ export function historialDe(id) {
 // --- Escritura ---------------------------------------------------------------
 
 /** Deja los datos del formulario listos para guardar. Con precisión de mes, toma meses enteros. */
-function leer(datos) {
+function leer(datos, evento = null) {
   const precision = v.opcion(datos.precision, ['dia', 'mes'], 'La precisión');
   let desde;
   let hasta;
@@ -193,7 +212,21 @@ function leer(datos) {
       notas: v.texto(datos.notas),
     },
     involucradas: IDS_UNIDADES.filter((id) => id !== unidad && v.booleano(datos[`con_${id}`])),
+    responsables: personasElegidas(datos, evento),
   };
+}
+
+/** Cada persona llega en su propio campo, `resp_<id>`, igual que las unidades. */
+function personasElegidas(datos, evento) {
+  const pedidas = Object.keys(datos)
+    .filter((clave) => clave.startsWith('resp_') && v.booleano(datos[clave]))
+    .map((clave) => clave.slice('resp_'.length));
+  const posibles = asignables(evento);
+  return pedidas.map((id) => {
+    const persona = posibles.find((p) => p.id === id);
+    if (!persona) throw new ErrorNegocio('Una de las personas elegidas no existe o está inactiva.');
+    return persona;
+  });
 }
 
 /** `Date.parse` acepta el 31 de febrero y lo corre a marzo: acá se rechaza. */
@@ -209,12 +242,17 @@ function mesElegido(valor, etiqueta) {
   return `${mes}-01`;
 }
 
+function guardarResponsables(id, personas) {
+  ejecutar('DELETE FROM evento_responsable WHERE evento_id = ?', id);
+  for (const p of personas) ejecutar('INSERT INTO evento_responsable (evento_id, usuario_id) VALUES (?, ?)', id, p.id);
+}
+
 function guardarInvolucradas(id, unidades) {
   ejecutar('DELETE FROM evento_unidad WHERE evento_id = ?', id);
   for (const unidad of unidades) ejecutar('INSERT INTO evento_unidad (evento_id, unidad) VALUES (?, ?)', id, unidad);
 }
 
-function insertar(actor, { campos, involucradas }, motivo = null) {
+function insertar(actor, { campos, involucradas, responsables }, motivo = null) {
   const id = nuevoId();
   const columnas = Object.keys(campos);
   ejecutar(
@@ -226,6 +264,7 @@ function insertar(actor, { campos, involucradas }, motivo = null) {
     ahora(),
   );
   guardarInvolucradas(id, involucradas);
+  guardarResponsables(id, responsables);
   registrar({
     actor,
     tipo: 'calendario.creado',
@@ -233,7 +272,7 @@ function insertar(actor, { campos, involucradas }, motivo = null) {
     entidadId: id,
     motivo,
     estadoPosterior: campos.estado,
-    datosPosteriores: { ...campos, involucradas },
+    datosPosteriores: { ...campos, involucradas, responsables },
   });
   return id;
 }
@@ -252,7 +291,12 @@ function exigirEditable(actor, id) {
   return evento;
 }
 
-function guardar(actor, evento, campos, { tipo, version = null, involucradas = evento.involucradas, motivo = null }) {
+function guardar(
+  actor,
+  evento,
+  campos,
+  { tipo, version = null, involucradas = evento.involucradas, responsables = evento.responsables, motivo = null },
+) {
   return enTransaccion(() => {
     actualizar({
       tabla: 'evento_calendario',
@@ -263,6 +307,7 @@ function guardar(actor, evento, campos, { tipo, version = null, involucradas = e
       volverA: `/calendario/eventos/${evento.id}`,
     });
     guardarInvolucradas(evento.id, involucradas);
+    guardarResponsables(evento.id, responsables);
     registrar({
       actor,
       tipo,
@@ -272,7 +317,7 @@ function guardar(actor, evento, campos, { tipo, version = null, involucradas = e
       estadoAnterior: evento.estado,
       estadoPosterior: campos.estado ?? evento.estado,
       datosAnteriores: evento,
-      datosPosteriores: { ...campos, involucradas },
+      datosPosteriores: { ...campos, involucradas, responsables },
     });
     return obtener(evento.id);
   });
@@ -281,10 +326,10 @@ function guardar(actor, evento, campos, { tipo, version = null, involucradas = e
 export function editar(actor, id, datos) {
   const evento = exigirEditable(actor, id);
   if (evento.estado === 'Cancelada') throw new ErrorNegocio('Está cancelada. Reactivala antes de editarla.');
-  const { campos, involucradas } = leer(datos);
+  const { campos, involucradas, responsables } = leer(datos, evento);
   // Pasarla a otra unidad exige poder editar las dos: si no, sería sacársela de encima.
   exigirUnidad(actor, campos.unidad);
-  return guardar(actor, evento, campos, { tipo: 'calendario.editado', version: datos.version ?? null, involucradas });
+  return guardar(actor, evento, campos, { tipo: 'calendario.editado', version: datos.version ?? null, involucradas, responsables });
 }
 
 /** Arrastrar en la grilla: cambia el inicio y conserva la duración. */

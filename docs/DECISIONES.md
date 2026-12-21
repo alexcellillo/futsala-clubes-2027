@@ -189,6 +189,10 @@ Definido por Alex el 21/12/2026: mensual, editable y con filtros por unidad de n
   grilla. Ponerlo en el día 1 sería inventar una fecha que alguien después repite.
 - **Para confirmar hace falta el día exacto**; lo exige también la base.
 - **No se borra: se cancela con motivo**, y cada cambio queda en el historial.
+- **Los responsables de una fecha son usuarios, y puede haber varios** (21/12/2026). Es lo
+  que hace falta para poder avisarles más adelante; hoy no se manda ningún aviso. Estar a
+  cargo no da permiso para editar: eso sale de la unidad. Lo que se había escrito a mano se
+  conserva y se muestra aparte, sin adivinar a qué usuario corresponde.
 - **Las fechas de la revista 2027** se cargan con un botón, solo si el calendario está vacío.
 
 ## Concurrencia

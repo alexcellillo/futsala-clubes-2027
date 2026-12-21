@@ -679,6 +679,9 @@ a.cal-dia__crear:focus-visible { outline-offset: -2px; }
 @media (max-width: 479px) { .cal-form__tres { grid-template-columns: 1fr; } }
 @media (min-width: 560px) { .cal-form__tres { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .cal-form__precision { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; }
+.cal-personas { display: grid; gap: .5rem; }
+.cal-personas__lista { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; max-height: 11rem; overflow-y: auto; }
+.cal-personas .casilla[hidden] { display: none; }
 .cal-form__precision legend { padding: 0; margin-bottom: .3rem; }
 input[type="radio"] { width: auto; }
 .cal-form:has([name="precision"][value="mes"]:checked) .cal-form__con-dia,

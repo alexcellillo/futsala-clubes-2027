@@ -1070,7 +1070,7 @@ function verNuevoEvento(ctx) {
   const pedida = ctx.query.get('fecha');
   const deHoy = hoy();
   const fecha = esFecha(pedida) ? pedida : deHoy.startsWith(filtros.mes) ? deHoy : `${filtros.mes}-01`;
-  return { html: paginaCalendario.nuevo({ ...ctx, datos: { filtros, fecha, editables } }) };
+  return { html: paginaCalendario.nuevo({ ...ctx, datos: { filtros, fecha, editables, asignables: calendario.asignables() } }) };
 }
 
 function verEvento(ctx) {
@@ -1085,6 +1085,7 @@ function verEvento(ctx) {
         filtros: filtrosDeCalendario(ctx.query),
         editables: calendario.unidadesEditables(ctx.usuario),
         historial: calendario.historialDe(evento.id),
+        asignables: calendario.asignables(evento),
       },
     }),
   };

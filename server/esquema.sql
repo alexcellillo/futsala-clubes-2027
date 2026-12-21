@@ -641,6 +641,16 @@ CREATE TABLE IF NOT EXISTS evento_unidad (
   PRIMARY KEY (evento_id, unidad)
 );
 
+-- A cargo de que la fecha salga: una o mas personas con usuario. No da permiso para
+-- editarla. La columna `responsable` queda para quien no tiene usuario.
+CREATE TABLE IF NOT EXISTS evento_responsable (
+  evento_id  TEXT NOT NULL REFERENCES evento_calendario(id) ON DELETE RESTRICT,
+  usuario_id TEXT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+  PRIMARY KEY (evento_id, usuario_id)
+);
+
+CREATE INDEX IF NOT EXISTS evento_responsable_usuario_idx ON evento_responsable (usuario_id);
+
 -- Quien carga y edita las fechas de cada unidad, ademas de Direccion.
 CREATE TABLE IF NOT EXISTS unidad_responsable (
   unidad     TEXT NOT NULL,

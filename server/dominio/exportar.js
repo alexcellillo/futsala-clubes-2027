@@ -15,6 +15,7 @@ export const TABLAS = [
   'conflicto',
   'evento_calendario',
   'evento_unidad',
+  'evento_responsable',
   'unidad_responsable',
 ];
 

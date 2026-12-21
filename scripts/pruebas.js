@@ -2298,6 +2298,27 @@ seccion('26. Calendario anual, permisos por unidad y acceso solo al calendario')
   ok('Cada cambio queda en el historial', calendario.historialDe(e.id).length === 4);
   rechaza('La revista no se carga encima de fechas existentes', () => calendario.cargarRevista(dir1), 'ya tiene fechas');
 
+  // Personas a cargo.
+  const quienes = (x) => x.responsables.map((p) => p.id).sort().join();
+  const dos = [consulta.id, deArea.id].sort().join();
+  e = calendario.editar(deArea, e.id, { ...base, con_liga: '1', desde: e.desde, hasta: e.hasta, [`resp_${deArea.id}`]: '1', [`resp_${consulta.id}`]: '1' });
+  ok('Una fecha puede tener más de un responsable', quienes(e) === dos);
+  rechaza('Estar a cargo no da permiso para editar', () => calendario.mover(consulta, e.id, { desde: '2027-02-10' }), 'No podés cambiar');
+  rechaza('Solo se eligen personas que existen', () => calendario.editar(deArea, e.id, { ...base, resp_nadie: '1' }), 'no existe');
+  e = calendario.mover(deArea, e.id, { desde: '2027-02-25' });
+  ok('Moverla conserva a los responsables', quienes(e) === dos);
+  e = calendario.mover(deArea, e.id, { desde: '2027-02-26' });
+  ejecutar('UPDATE usuario SET activo = 0 WHERE id = ?', consulta.id);
+  e = calendario.editar(deArea, e.id, { ...base, con_liga: '1', desde: e.desde, hasta: e.hasta, [`resp_${deArea.id}`]: '1', [`resp_${consulta.id}`]: '1' });
+  ok('Quien ya estaba y quedó inactivo no se pierde al guardar', quienes(e) === dos);
+  rechaza('Pero no se lo puede asignar de nuevo', () => calendario.crear(deArea, { ...base, [`resp_${consulta.id}`]: '1' }), 'inactiva');
+  ejecutar('UPDATE usuario SET activo = 1 WHERE id = ?', consulta.id);
+  const anotada = calendario.crear(deArea, { ...base, desde: '2027-09-01', hasta: '', responsable: 'Persona externa' });
+  const fichaAnotada = String((await pedir(`/calendario/eventos/${anotada.id}`, deArea)).cuerpo);
+  ok('El responsable escrito a mano se conserva y se muestra', fichaAnotada.includes('value="Persona externa"'));
+  ok('La ficha ofrece a las personas activas', fichaAnotada.includes(`name="resp_${deArea.id}"`) && fichaAnotada.includes(`name="resp_${dir1.id}"`));
+  ok('Los cambios de responsables quedan en el historial', String((await pedir(`/calendario/eventos/${e.id}`, deArea)).cuerpo).includes('a cargo: '));
+
   // Pantalla.
   const pagina = String((await pedir('/calendario?mes=2027-02&unidad=cefa', deArea)).cuerpo);
   ok('El mes muestra la fecha y la deja mover a su responsable', pagina.includes('Inicio de cursada') && pagina.includes(`data-mueve="${e.id}"`));

@@ -188,7 +188,11 @@ function filtrosDeUnidad({ filtros, eventos }) {
 
 const claseDeEvento = (e) => `cal-evento u-${e.unidad} cal-evento--${e.estado.toLowerCase()}`;
 const enlaceEvento = (e, filtros) => `/calendario/eventos/${e.id}?${consulta(filtros)}`;
-const descripcion = (e) => `${e.titulo}. ${nombreUnidad(e.unidad)}, ${cuando(e)}, ${e.estado.toLowerCase()}`;
+/** Quiénes están a cargo, en una línea: las personas con usuario y, si hay, la anotada a mano. */
+const aCargo = (e) =>
+  [...(e.responsables || []).map((p) => `${p.nombre}${p.activo === 1 ? '' : ' (inactivo)'}`), e.responsable].filter(Boolean).join(', ');
+const descripcion = (e) =>
+  `${e.titulo}. ${nombreUnidad(e.unidad)}, ${cuando(e)}, ${e.estado.toLowerCase()}${aCargo(e) ? `. A cargo: ${aCargo(e)}` : ''}`;
 
 function franjaSinDia({ sinDia, filtros }) {
   return html`
@@ -278,7 +282,7 @@ function listaDelMes({ delMes, filtros }) {
               (e) => html`
                 <li class="item cal-item u-${e.unidad}${e.estado === 'Cancelada' ? ' item--cancelada' : ''}">
                   <a class="item__titulo" href="${enlaceEvento(e, filtros)}" data-abre-dialogo>${e.titulo}</a>
-                  <span class="item__meta">${cuando(e)} · ${nombreUnidad(e.unidad)} ${etiquetaEstado(e.estado)}</span>
+                  <span class="item__meta">${cuando(e)} · ${nombreUnidad(e.unidad)}${aCargo(e) ? ` · ${aCargo(e)}` : ''} ${etiquetaEstado(e.estado)}</span>
                 </li>`,
             )}
           </ul>`}
@@ -312,6 +316,7 @@ export function ficha({ usuario, csrf, avisos, datos }) {
             evento,
             filtros,
             editables,
+            asignables: datos.asignables,
             boton: 'Guardar',
           })
         : detalle(evento)}
@@ -360,10 +365,11 @@ function cambio(h) {
   const antes = h.datos_anteriores ? JSON.parse(h.datos_anteriores) : null;
   const despues = h.datos_posteriores ? { ...antes, ...JSON.parse(h.datos_posteriores) } : null;
   const movida = antes && despues && cuando(antes) !== cuando(despues);
+  const reasignada = antes && despues && aCargo(antes) !== aCargo(despues);
   return html`
     <li class="item">
       <span>${CAMBIOS[h.tipo] || h.tipo} ${h.actor_nombre || 'alguien'}</span>
-      <span class="item__meta">${fechaHoraCorta(h.ocurrido_en)}${movida ? ` · de ${cuando(antes)} a ${cuando(despues)}` : ''}${h.motivo ? ` · ${h.motivo}` : ''}</span>
+      <span class="item__meta">${fechaHoraCorta(h.ocurrido_en)}${movida ? ` · de ${cuando(antes)} a ${cuando(despues)}` : ''}${reasignada ? ` · a cargo: ${aCargo(despues) || 'nadie'}` : ''}${h.motivo ? ` · ${h.motivo}` : ''}</span>
     </li>`;
 }
 
@@ -372,7 +378,7 @@ function detalle(e) {
     ${ui.dato('Tipo', e.tipo)}
     ${ui.dato('Cuándo', cuando(e))}
     ${ui.dato('Sede', e.sede)}
-    ${ui.dato('Responsable', e.responsable)}
+    ${ui.dato('A cargo', aCargo(e))}
     ${e.involucradas.length > 0 ? ui.dato('También involucra a', e.involucradas.map(nombreUnidad).join(', ')) : ''}
     ${ui.dato('Notas', e.notas)}`);
 }
@@ -396,10 +402,12 @@ export function nuevo({ usuario, csrf, avisos, datos }) {
           hasta: fecha,
           estado: 'Estimativa',
           involucradas: [],
+          responsables: [],
           temporada: fecha.slice(0, 4),
         },
         filtros,
         editables,
+        asignables: datos.asignables,
         boton: 'Agregar',
       })}
     </div>`;
@@ -430,7 +438,35 @@ function opcionesDeMes(evento) {
   return opciones;
 }
 
-function formularioDeEvento({ accion, csrf, evento, filtros, editables, boton }) {
+/** Con más personas que estas aparece un buscador arriba de la lista. */
+const PERSONAS_A_LA_VISTA = 8;
+
+function eleccionDeResponsables({ evento, asignables }) {
+  const elegida = (p) => evento.responsables.some((r) => r.id === p.id);
+  const enOrden = [...asignables.filter(elegida), ...asignables.filter((p) => !elegida(p))];
+  return html`
+    <fieldset class="cal-form__precision cal-personas" data-personas>
+      <legend class="campo__etiqueta">Responsables</legend>
+      ${asignables.length > PERSONAS_A_LA_VISTA
+        ? html`<input type="search" class="cal-personas__buscar" placeholder="Buscar persona" aria-label="Buscar persona" autocomplete="off" hidden>`
+        : ''}
+      <div class="cal-personas__lista">
+        ${enOrden.map((p) =>
+          ui.casilla({ nombre: `resp_${p.id}`, etiqueta: `${p.nombre}${p.activo === 1 ? '' : ' (inactivo)'}`, marcada: elegida(p) }),
+        )}
+      </div>
+    </fieldset>
+    ${evento.responsable
+      ? ui.campo({
+          nombre: 'responsable',
+          etiqueta: 'Responsable anotado a mano',
+          valor: evento.responsable,
+          ayuda: 'Si tiene usuario, marcalo arriba y borrá este texto.',
+        })
+      : ''}`;
+}
+
+function formularioDeEvento({ accion, csrf, evento, filtros, editables, asignables, boton }) {
   const meses = opcionesDeMes(evento);
   const conDia = evento.precision === 'dia';
   return ui.formulario({
@@ -478,18 +514,18 @@ function formularioDeEvento({ accion, csrf, evento, filtros, editables, boton })
         ${ui.campo({ nombre: 'sede', etiqueta: 'Sede', valor: evento.sede })}
       </div>
       ${ui.detalleAbrible({
-        titulo: 'Más datos',
-        abierto: Boolean(evento.notas || evento.responsable || evento.involucradas.length > 0),
+        titulo: 'Responsables y más datos',
+        abierto: Boolean(evento.notas || evento.responsable || evento.responsables.length > 0 || evento.involucradas.length > 0),
         cuerpo: html`
           <div class="pila">
-            <div class="cal-form__dos">
-              ${ui.campo({ nombre: 'responsable', etiqueta: 'Responsable', valor: evento.responsable })}
-              ${ui.campo({ nombre: 'temporada', etiqueta: 'Temporada', tipo: 'number', valor: evento.temporada, atributos: 'min="2020" max="2100"' })}
-            </div>
+            ${eleccionDeResponsables({ evento, asignables })}
             <fieldset class="cal-form__precision">
               <legend class="campo__etiqueta">También involucra a</legend>
               ${UNIDADES.map((u) => ui.casilla({ nombre: `con_${u.id}`, etiqueta: u.nombre, marcada: evento.involucradas.includes(u.id) }))}
             </fieldset>
+            <div class="cal-form__dos">
+              ${ui.campo({ nombre: 'temporada', etiqueta: 'Temporada', tipo: 'number', valor: evento.temporada, atributos: 'min="2020" max="2100"' })}
+            </div>
             ${ui.area({ nombre: 'notas', etiqueta: 'Notas', valor: evento.notas, filas: 2 })}
           </div>`,
       })}
