@@ -1,6 +1,7 @@
 import { html, crudo, aTexto } from './html.js';
 import { etiquetaRol } from './ui.js';
 import { esDireccion, perfilDe, soloCalendario } from '../auth.js';
+import { esEnsayo } from '../lib/ensayo.js';
 
 // Los íconos toman el color del texto, así sirven igual en la barra clara y en la oscura.
 const ESCUDO = crudo(`
@@ -85,12 +86,16 @@ export function pagina({
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  ${esEnsayo() ? html`<meta name="robots" content="noindex, nofollow">` : ''}
   <title>${titulo ? `${titulo} · FUTSALA` : 'FUTSALA Reuniones 2027'}</title>
   <link rel="stylesheet" href="/estilos.css">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 <body>
   <a class="salto" href="#principal">Ir al contenido</a>
+  ${esEnsayo()
+    ? html`<p class="cinta-ensayo"><strong>Sitio de ensayo.</strong> Los datos son ficticios. No cargues datos reales: cualquiera puede entrar.</p>`
+    : ''}
   <header class="encabezado">
     <a class="encabezado__marca" href="/">${MARCA}</a>
     <div class="encabezado__ciclo">Temporada 2027</div>

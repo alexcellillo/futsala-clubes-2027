@@ -3,6 +3,7 @@ import * as auth from '../auth.js';
 import { ErrorNegocio, ErrorNoEncontrado, ErrorPermiso } from '../lib/errores.js';
 import { hoy, esFecha, fechaCorta, lunesDe, domingoDe, sumarDias, mesDe, ahoraLocal } from '../lib/fechas.js';
 import * as entrega from '../lib/entrega.js';
+import * as ensayo from '../lib/ensayo.js';
 
 import * as usuarios from '../dominio/usuarios.js';
 import * as clubes from '../dominio/clubes.js';
@@ -47,6 +48,7 @@ export const rutas = [
   ['POST', '/sesion/salir', salir],
   ['POST', '/sesion/clave', entrarConClave],
   ['POST', '/sesion/google', entrarConGoogle],
+  ['POST', '/sesion/ensayo', entrarAEnsayo],
   ['GET', '/registrarse', verRegistro],
   ['POST', '/registrarse', registrarse],
   ['GET', '/cuenta', verCuenta],
@@ -161,6 +163,7 @@ function soloLectura(ctx) {
 // --- Inicio y sesión ---------------------------------------------------------
 
 function verInicio(ctx) {
+  if (!ctx.usuario && ensayo.ingresoDirecto(ctx.req)) return { redirect: '/sesion' };
   soloLectura(ctx);
   return {
     html: paginaInicio.render({ ...ctx, datos: consultas.inicio(ctx.usuario) }),
@@ -177,6 +180,7 @@ function verSesion(ctx) {
         comoLlega: entrega.comoLlega(),
         local: entrega.soloEnEstaMaquina(),
         firebase: config,
+        personasDeEnsayo: ensayo.personas(ctx.req),
       },
     }),
     cookies: desafioGoogle(ctx, config),
@@ -202,6 +206,11 @@ function entrarComo(ctx, usuario, extra = []) {
     cookies: [auth.cookieSesion(usuario.id, { seguro: auth.origenDe(ctx.req).seguro }), ...extra],
     aviso: { tono: 'exito', texto: `Entraste como ${usuario.nombre}.` },
   };
+}
+
+/** Solo existe en el sitio de ensayo, con personas ficticias (ver lib/ensayo.js). */
+function entrarAEnsayo(ctx) {
+  return entrarComo(ctx, ensayo.elegir(ctx.req, ctx.cuerpo.usuario_id));
 }
 
 function entrarConClave(ctx) {

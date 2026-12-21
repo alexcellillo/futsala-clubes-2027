@@ -19,7 +19,7 @@ proyecto y con la versión que se quiere probar:
 npx wrangler@4 login         # una sola vez: abre el navegador
 npm run ensayo publicar      # publica; crea las claves de ensayo la primera vez
 npm run ensayo datos         # carga clubes y usuarios ficticios (solo si está vacío)
-npm run ensayo enlace        # enlace para entrar como Dirección ficticia
+npm run ensayo enlace        # solo si hiciera falta: enlace para entrar como Dirección
 ```
 
 - **La primera vez**, el dominio `ensayo.` todavía está asignado al Worker de producción
@@ -29,7 +29,10 @@ npm run ensayo enlace        # enlace para entrar como Dirección ficticia
   muestre. No se borra ni se copia.
 - Las claves quedan en `.env.ensayo`, que no se versiona. Si se pierde, borrarlo y
   volver a publicar crea otras; las sesiones abiertas en ensayo se cierran.
-- En ensayo no hay ingreso con Google: se entra con el enlace.
+- **Se entra sin enlace:** la pantalla de acceso ofrece las personas ficticias. Cualquiera
+  que tenga la dirección puede entrar y cambiar cosas, así que ahí no van datos reales.
+  Producción no lo permite (ver `server/lib/ensayo.js`). Para cerrarlo, sacar
+  `FUTSALA_ENSAYO` de `wrangler.toml` y volver a publicar ensayo.
 - Van solo datos ficticios. Los datos reales de los clubes no se copian a ensayo.
 
 ## Publicar en producción

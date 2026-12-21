@@ -58,3 +58,5 @@ class_name = "BaseFutsala"
 FUTSALA_PUBLICO = "1"
 FUTSALA_PROXY = "1"
 FUTSALA_BASE_URL = "https://ensayo.futsalagestion.com.ar"
+# Ingreso sin enlace con personas ficticias. Nunca va en el bloque de producción.
+FUTSALA_ENSAYO = "1"

@@ -2407,6 +2407,37 @@ seccion('27. La misma aplicación corre en Cloudflare');
   const dominios = (texto) => [...texto.matchAll(/pattern = "([^"]+)"/g)].map((m) => m[1]);
   ok('Ensayo atiende solo su dominio', dominios(ensayo).join() === 'ensayo.futsalagestion.com.ar');
   ok('Producción no atiende el dominio de ensayo', !dominios(produccion).some((d) => d.startsWith('ensayo.')));
+  ok('El ingreso directo se declara solo en ensayo', !/^FUTSALA_ENSAYO/m.test(produccion) && /^FUTSALA_ENSAYO = "1"$/m.test(ensayo));
+
+  // Ingreso directo: configuración, dominio y persona ficticia, las tres a la vez.
+  const auth = await import('../server/auth.js');
+  const directo = await import('../server/lib/ensayo.js');
+  ejecutar(
+    "INSERT INTO usuario (id, email, nombre, rol, activo, creado_en) VALUES ('real', 'persona@club.test', 'Persona real', 'Direccion', 1, ?)",
+    ahora(),
+  );
+  const desde = (host) => ({ headers: { host } });
+  const entrar = async (host, id) =>
+    atender({
+      req: { method: 'POST', headers: { host }, socket: { remoteAddress: '127.0.0.1' } },
+      url: new URL(`https://${host}/sesion/ensayo`),
+      leerCuerpo: async () => new URLSearchParams({ csrf: auth.tokenCsrf(null), usuario_id: id }).toString(),
+    });
+  const abre = (r) => r.cabeceras.some(([c, v]) => c === 'set-cookie' && v.startsWith('futsala_sesion='));
+  const antes = process.env.FUTSALA_ENSAYO;
+  delete process.env.FUTSALA_ENSAYO;
+  ok('Sin declararlo, el dominio de ensayo no abre', !abre(await entrar('ensayo.futsalagestion.com.ar', 'd')));
+  ok('Y no ofrece personas ni muestra el cartel', directo.personas(desde('ensayo.futsalagestion.com.ar')).length === 0 && !directo.esEnsayo());
+  process.env.FUTSALA_ENSAYO = '1';
+  ok('Declarado por error en producción, tampoco abre', !abre(await entrar('futsalagestion.com.ar', 'd')) && !abre(await entrar('nube.futsalagestion.com.ar', 'd')));
+  ok('En ensayo entra la persona ficticia', abre(await entrar('ensayo.futsalagestion.com.ar', 'd')));
+  ok('Pero nunca una persona real', !abre(await entrar('ensayo.futsalagestion.com.ar', 'real')));
+  ok('Ni se la ofrece', directo.personas(desde('ensayo.futsalagestion.com.ar')).map((p) => p.id).join() === 'd');
+  ejecutar("UPDATE usuario SET activo = 0 WHERE id = 'd'");
+  ok('Una persona inactiva no entra', !abre(await entrar('ensayo.futsalagestion.com.ar', 'd')));
+  if (antes === undefined) delete process.env.FUTSALA_ENSAYO;
+  else process.env.FUTSALA_ENSAYO = antes;
+
   ok('Cada uno se publica con su propio nombre', /^name = "futsala-ensayo"$/m.test(ensayo) && /^name = "futsala-reuniones"$/m.test(produccion));
 }
 

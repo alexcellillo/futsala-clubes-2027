@@ -211,6 +211,17 @@ a:hover { text-decoration-thickness: 2px; }
 .titulo-pagina__subtitulo { color: var(--tinta-tenue); font-size: .9rem; margin: .25rem 0 0; }
 .titulo-pagina__acciones { display: flex; flex-wrap: wrap; gap: .5rem; }
 
+/* Sitio de ensayo: que nunca se confunda con el que usa el equipo. */
+.cinta-ensayo {
+  margin: 0;
+  padding: 6px 16px;
+  background: var(--aviso-tenue);
+  color: var(--aviso);
+  font-size: 13px;
+  text-align: center;
+}
+.ensayo-personas { display: flex; flex-wrap: wrap; gap: 10px; }
+
 .franja {
   display: grid; gap: .15rem;
   padding: .7rem .9rem; border-radius: var(--radio-chico);

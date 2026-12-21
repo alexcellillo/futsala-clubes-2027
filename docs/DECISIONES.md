@@ -260,6 +260,8 @@ código que usaba el equipo.
 - **Son dos Workers**, cada uno con su base y sus claves. Los pasos están en DESPLIEGUE.md.
 - **Los comandos de ensayo no leen `.env`**, donde está la clave de producción, ni la base
   de la computadora: usan `.env.ensayo` y una base temporal con datos ficticios.
+- **A ensayo se entra sin enlace**, eligiendo una persona ficticia. Hacen falta tres cosas a
+  la vez (configuración, dominio y correo ficticio) y producción no cumple las dos primeras.
 
 ## Lo que no se hizo a propósito
 
