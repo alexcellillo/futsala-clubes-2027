@@ -10,6 +10,7 @@ import { IDS_UNIDADES, nombreUnidad } from '../lib/unidades.js';
 import * as v from '../lib/validar.js';
 import { registrar, actualizar } from './registro.js';
 import { REVISTA_2027 } from './revista-2027.js';
+import * as competencias from './competencias.js';
 
 export const TIPOS = ['Competencia', 'Evento', 'Viaje', 'Cursada', 'Vencimiento', 'Receso', 'Otro'];
 
@@ -17,6 +18,7 @@ const ETIQUETAS = {
   temporada: 'Temporada',
   unidad: 'Unidad',
   titulo: 'Nombre',
+  competencia_id: 'Competencia',
   tipo: 'Tipo',
   desde: 'Desde',
   hasta: 'Hasta',
@@ -96,7 +98,7 @@ export function quitarResponsable(actor, unidad, usuarioId) {
 
 // --- Lectura -----------------------------------------------------------------
 
-/** Suma a cada fecha las otras unidades involucradas y las personas a cargo. */
+/** Suma a cada fecha su competencia, las otras unidades involucradas y las personas a cargo. */
 function completar(eventos) {
   if (eventos.length === 0) return eventos;
   const involucradas = new Map();
@@ -112,7 +114,13 @@ function completar(eventos) {
     if (!aCargo.has(eventoId)) aCargo.set(eventoId, []);
     aCargo.get(eventoId).push(persona);
   }
-  return eventos.map((e) => ({ ...e, involucradas: involucradas.get(e.id) || [], responsables: aCargo.get(e.id) || [] }));
+  const deCompetencia = new Map(competencias.todas().map((c) => [c.id, c]));
+  return eventos.map((e) => ({
+    ...e,
+    competencia: deCompetencia.get(e.competencia_id) || null,
+    involucradas: involucradas.get(e.id) || [],
+    responsables: aCargo.get(e.id) || [],
+  }));
 }
 
 export function obtener(id) {
@@ -201,6 +209,7 @@ function leer(datos, evento = null) {
       temporada,
       unidad,
       titulo: v.textoObligatorio(datos.titulo, 'El nombre', { minimo: 2 }),
+      competencia_id: competenciaElegida(datos.competencia_id, unidad, evento),
       tipo: v.opcion(datos.tipo, TIPOS, 'El tipo'),
       desde,
       hasta,
@@ -214,6 +223,20 @@ function leer(datos, evento = null) {
     involucradas: IDS_UNIDADES.filter((id) => id !== unidad && v.booleano(datos[`con_${id}`])),
     responsables: personasElegidas(datos, evento),
   };
+}
+
+/** Tiene que ser de la misma unidad. La que se dejó de usar solo vale para quien ya la tenía. */
+function competenciaElegida(valor, unidad, evento) {
+  const id = v.texto(valor);
+  if (!id) return null;
+  const competencia = competencias.obtener(id);
+  if (!competencia || (competencia.activa !== 1 && evento?.competencia_id !== id)) {
+    throw new ErrorNegocio('Esa competencia no existe o ya no se usa.');
+  }
+  if (competencia.unidad !== unidad) {
+    throw new ErrorNegocio(`${competencia.nombre} es de ${nombreUnidad(competencia.unidad)}, no de ${nombreUnidad(unidad)}.`);
+  }
+  return id;
 }
 
 /** Cada persona llega en su propio campo, `resp_<id>`, igual que las unidades. */
@@ -372,9 +395,31 @@ export function cargarRevista(actor) {
   exigirDireccion(actor, 'cargar las fechas de la revista');
   return enTransaccion(() => {
     if (hayFechas()) throw new ErrorNegocio('El calendario ya tiene fechas cargadas. No se agregó nada.');
+    competencias.cargarDeLaRevista(actor);
     for (const datos of REVISTA_2027) {
-      insertar(actor, leer({ ...datos, temporada: '2027', estado: 'Estimativa' }), 'Revista FUTSALA Temporada 2027');
+      const competencia_id = competencias.porTitulo(datos.titulo, datos.unidad)?.id;
+      insertar(actor, leer({ ...datos, competencia_id, temporada: '2027', estado: 'Estimativa' }), 'Revista FUTSALA Temporada 2027');
     }
     return REVISTA_2027.length;
+  });
+}
+
+/**
+ * Crea las competencias de la revista y le pone la suya a cada fecha ya cargada que no
+ * tenga, si el nombre empieza igual y es de la misma unidad. No cambia ningún otro dato.
+ */
+export function cargarCompetencias(actor) {
+  return enTransaccion(() => {
+    const creadas = competencias.cargarDeLaRevista(actor);
+    const lista = competencias.todas();
+    let asociadas = 0;
+    for (const { id } of todos("SELECT id FROM evento_calendario WHERE competencia_id IS NULL AND estado <> 'Cancelada'")) {
+      const evento = obtener(id);
+      const competencia = competencias.porTitulo(evento.titulo, evento.unidad, lista);
+      if (!competencia) continue;
+      guardar(actor, evento, { competencia_id: competencia.id }, { tipo: 'calendario.editado', motivo: `Se asoció a ${competencia.nombre}` });
+      asociadas += 1;
+    }
+    return { creadas, asociadas };
   });
 }

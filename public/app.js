@@ -139,6 +139,33 @@ function dentroDe(elemento, evento) {
 document.querySelectorAll('.cal-form').forEach(prepararFechas);
 document.querySelectorAll('[data-personas]').forEach(prepararPersonas);
 
+// La competencia y la unidad van juntas, y el nombre alcanza para proponer la competencia.
+function prepararCompetencia(formulario) {
+  const { titulo, unidad, tipo, competencia_id: competencia } = formulario.elements;
+  if (!competencia) return;
+  const limpio = (texto) => texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  let tocada = Boolean(competencia.value);
+  competencia.addEventListener('change', () => {
+    tocada = true;
+    const suya = competencia.selectedOptions[0].dataset.unidad;
+    if (suya) unidad.value = suya;
+  });
+  unidad.addEventListener('change', () => {
+    const suya = competencia.selectedOptions[0].dataset.unidad;
+    if (suya && suya !== unidad.value) competencia.value = '';
+  });
+  titulo.addEventListener('input', () => {
+    // Lo que eligió la persona no se pisa.
+    if (tocada || tipo.value !== 'Competencia') return;
+    const escrito = `${limpio(titulo.value)} `;
+    const largo = (opcion) =>
+      Math.max(0, ...(opcion.dataset.comienzos || '').split('|').filter((c) => c && escrito.startsWith(`${c} `)).map((c) => c.length));
+    const mejor = [...competencia.options].sort((a, b) => largo(b) - largo(a))[0];
+    competencia.value = largo(mejor) > 0 ? mejor.value : '';
+    if (competencia.value) unidad.value = mejor.dataset.unidad;
+  });
+}
+
 // Buscador sobre la lista de personas. Sin JavaScript no aparece y la lista se ve entera.
 function prepararPersonas(grupo) {
   const buscar = grupo.querySelector('input[type="search"]');
@@ -171,6 +198,7 @@ function prepararFechas(formulario) {
     mesHasta.setCustomValidity(!conDia && mesHasta.value < mesDesde.value ? 'Tiene que ser igual o posterior al mes de inicio.' : '');
     estado.setCustomValidity(!conDia && estado.value === 'Confirmada' ? 'Para confirmar hace falta el día exacto.' : '');
   };
+  prepararCompetencia(formulario);
   let anterior = desde.value;
   desde.addEventListener('change', () => {
     // Correr el inicio más allá del fin arrastra el fin, que casi siempre es lo que se quiere.

@@ -189,6 +189,12 @@ Definido por Alex el 21/12/2026: mensual, editable y con filtros por unidad de n
   grilla. Ponerlo en el día 1 sería inventar una fecha que alguien después repite.
 - **Para confirmar hace falta el día exacto**; lo exige también la base.
 - **No se borra: se cancela con motivo**, y cada cambio queda en el historial.
+- **El color lo da lo más específico** (21/12/2026): el fondo es el de la competencia y, si no
+  tiene, el de la unidad. La unidad va siempre en el borde izquierdo, el tipo en un ícono y
+  lo estimativo en punteado: tres colores en una barra chica no se distinguen. Los de las
+  competencias salen de la revista 2027 y Dirección los cambia en Administración. El texto de
+  encima se elige solo, oscuro o blanco, según cuál se lea. Los de unidad son una propuesta:
+  esquivan los de las copas.
 - **Los responsables de una fecha son usuarios, y puede haber varios** (21/12/2026). Es lo
   que hace falta para poder avisarles más adelante; hoy no se manda ningún aviso. Estar a
   cargo no da permiso para editar: eso sale de la unidad. Lo que se había escrito a mano se

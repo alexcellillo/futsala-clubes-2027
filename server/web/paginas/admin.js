@@ -156,6 +156,72 @@ function responsablesDeUnidad({ csrf, datos, esDireccion }) {
   });
 }
 
+/** El color de cada competencia es el que pinta sus fechas en el calendario. */
+function competenciasYColores({ csrf, datos, esDireccion }) {
+  const unidades = UNIDADES.map((u) => ({ valor: u.id, texto: u.nombre }));
+  const campos = (c = { nombre: '', unidad: 'liga', color: '#475569' }) => html`
+    ${ui.campo({ nombre: 'nombre', etiqueta: 'Nombre', valor: c.nombre, obligatorio: true, atributos: 'minlength="2" maxlength="80"' })}
+    ${ui.seleccion({ nombre: 'unidad', etiqueta: 'Unidad', valor: c.unidad, opciones: unidades, bloqueado: c.fechas > 0 ? 'Ya tiene fechas' : null })}
+    ${ui.campo({ nombre: 'color', etiqueta: 'Color', tipo: 'color', valor: c.color })}`;
+  const nombreDe = (id) => UNIDADES.find((u) => u.id === id)?.nombre || id;
+
+  return ui.tarjeta({
+    titulo: 'Competencias y colores',
+    id: 'competencias',
+    subtitulo: 'El color de cada una pinta sus fechas en el calendario.',
+    cuerpo: html`
+      ${datos.competencias.length > 0
+        ? html`<ul class="lista-limpia">
+            ${datos.competencias.map(
+              (c) => html`
+                <li class="item competencia">
+                  <span class="competencia__muestra" style="background:${c.color}" aria-hidden="true"></span>
+                  <div class="competencia__datos">
+                    <span class="item__titulo">${c.nombre}</span>
+                    <span class="item__meta">${nombreDe(c.unidad)} · ${c.fechas === 1 ? '1 fecha' : `${c.fechas} fechas`}${c.activa === 1 ? '' : ' · en desuso'}</span>
+                    ${esDireccion
+                      ? ui.detalleAbrible({
+                          titulo: 'Editar',
+                          cuerpo: ui.formulario({
+                            accion: `/admin/competencias/${c.id}`,
+                            csrf,
+                            version: c.version,
+                            clase: 'formulario--filas',
+                            cuerpo: html`${campos(c)}
+                              ${ui.casilla({ nombre: 'activa', etiqueta: 'En uso', marcada: c.activa === 1 })}
+                              <div style="align-self:end">${ui.boton('Guardar', { clase: 'boton boton--secundario boton--chico' })}</div>`,
+                          }),
+                        })
+                      : ''}
+                  </div>
+                </li>`,
+            )}
+          </ul>`
+        : html`<p>Todavía no hay competencias.</p>`}
+      ${esDireccion && datos.competencias.length === 0
+        ? ui.formulario({
+            accion: '/admin/competencias/revista',
+            csrf,
+            cuerpo: html`
+              <p class="menor">Crea las diez de la revista 2027 con su color y se lo pone a las fechas ya cargadas que empiecen con ese nombre.</p>
+              <div>${ui.boton('Cargar las competencias de la revista')}</div>`,
+          })
+        : ''}
+      ${esDireccion
+        ? ui.detalleAbrible({
+            titulo: 'Agregar una competencia',
+            cuerpo: ui.formulario({
+              accion: '/admin/competencias',
+              csrf,
+              clase: 'formulario--filas',
+              cuerpo: html`${campos()}
+                <div style="align-self:end">${ui.boton('Agregar', { clase: 'boton boton--chico' })}</div>`,
+            }),
+          })
+        : ''}`,
+  });
+}
+
 const formasDeIngreso = (u) =>
   [u.clave_hash ? 'contraseña' : null, u.google_sub ? 'Google' : null, 'enlace'].filter(Boolean).join(' · ');
 
@@ -244,6 +310,8 @@ export function render({ usuario, csrf, avisos, datos }) {
     })}
 
     ${responsablesDeUnidad({ csrf, datos, esDireccion })}
+
+    ${competenciasYColores({ csrf, datos, esDireccion })}
 
     ${ui.tarjeta({
       titulo: 'Parámetros del ciclo',

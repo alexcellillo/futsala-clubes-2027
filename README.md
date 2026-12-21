@@ -201,8 +201,8 @@ distinción a la vista de cualquiera que la use. Resumen:
   ("mantiene Liga de Honor B", "lo define en diciembre"): no se cargan cantidades de
   tiras. La ficha del club lo muestra junto a lo de 2026 y lo pretendido, con enlace al
   acta, pero no lo edita: no hay dos lugares para lo mismo.
-- **Calendario anual** de las seis unidades de negocio: vista mensual, filtros por unidad y
-  tipo, alta y edición sobre la grilla, y permisos por unidad.
+- **Calendario anual** de las seis unidades de negocio: vista mensual, filtros por unidad,
+  competencia y tipo, color por competencia, alta y edición sobre la grilla, y permisos por unidad.
 - Autorización por rol en cada operación (Dirección, Colaborador, Consulta), aplicada en
   el dominio y no en la visibilidad de los botones.
 - **Disponibilidad de Dirección**: cada una carga los días y horarios en que acepta

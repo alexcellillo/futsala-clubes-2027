@@ -229,6 +229,7 @@ const COLUMNAS_AGREGADAS = [
   ['usuario', 'google_sub', 'TEXT'],
   // Quien solo ve el calendario anual (gente de las áreas).
   ['usuario', 'alcance', `TEXT NOT NULL DEFAULT 'completo' CHECK (alcance IN ('completo', 'calendario'))`],
+  ['evento_calendario', 'competencia_id', 'TEXT REFERENCES competencia(id) ON DELETE RESTRICT'],
 ];
 
 /**

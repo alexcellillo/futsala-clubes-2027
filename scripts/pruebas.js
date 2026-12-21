@@ -2330,6 +2330,34 @@ seccion('26. Calendario anual, permisos por unidad y acceso solo al calendario')
   ok('Al agregar vuelve al mes de la fecha, sin el filtro que la taparía', destino(alta) === '/calendario?mes=2027-06');
   ok('El nombre se muestra como texto', !String((await pedir('/calendario?mes=2027-06', deArea)).cuerpo).includes('<b>Mesa</b>'));
 
+  // Competencias y colores.
+  const competencias = await import('../server/dominio/competencias.js');
+  const { textoSobre } = await import('../server/lib/colores.js');
+  const suelta = calendario.crear(dir1, { ...base, unidad: 'afa', tipo: 'Competencia', titulo: 'LA COPA - Fecha 1', desde: '2027-01-30', hasta: '2027-01-31', sede: 'Sede X' });
+  const ajena = calendario.crear(dir1, { ...base, unidad: 'viajes', titulo: 'Supercopa en el exterior', desde: '2027-05-01', hasta: '' });
+  rechaza('Las competencias las administra Dirección', () => calendario.cargarCompetencias(deArea), 'Solo Dirección');
+  const carga = calendario.cargarCompetencias(dir1);
+  const copa = calendario.obtener(suelta.id);
+  ok('Carga las de la revista y asocia por nombre lo ya cargado', carga.creadas === 10 && carga.asociadas === 1 && copa.competencia?.id === 'la-copa');
+  ok('Asociar no cambia ningún otro dato', ['titulo', 'desde', 'hasta', 'sede', 'estado', 'unidad'].every((c) => copa[c] === suelta[c]));
+  ok('No asocia fechas de otra unidad', calendario.obtener(ajena.id).competencia === null);
+  ok('Repetirlo no duplica nada', JSON.stringify(calendario.cargarCompetencias(dir1)) === '{"creadas":0,"asociadas":0}');
+  ok('Joma junta apertura, clausura y playoffs', ['Torneo Joma Apertura', 'Torneo Clausura', 'Playoffs Joma'].every((t) => competencias.porTitulo(t, 'liga')?.id === 'torneo-joma'));
+  ok('Un nombre parecido no alcanza', competencias.porTitulo('Copa Profesional', 'liga') === null);
+  rechaza('La competencia es de una sola unidad', () => calendario.crear(dir1, { ...base, competencia_id: 'copa-munich' }), 'Futsala Liga');
+  rechaza('No se repite el nombre, ni con otras mayúsculas', () => competencias.crear(dir1, { nombre: 'COPA PRO', unidad: 'liga', color: '#112233' }), 'Ya existe');
+  for (const color of ['verde', '#fff', '#12345g', '#123456;display:none']) {
+    rechaza(`"${color}" no es un color`, () => competencias.crear(dir1, { nombre: 'Copa Nueva', unidad: 'liga', color }), 'color');
+  }
+  rechaza('Con fechas cargadas no cambia de unidad', () => competencias.editar(dir1, 'la-copa', { nombre: 'La Copa', unidad: 'liga', color: '#5dbded', activa: '1' }), 'ya tiene fechas');
+  competencias.editar(dir1, 'la-copa', { nombre: 'La Copa', unidad: 'afa', color: '#112233', activa: '' });
+  ok('Cambiar el color repinta sus fechas', String((await pedir('/calendario?mes=2027-01', dir1)).cuerpo).includes('--c:#112233'));
+  rechaza('La que se dejó de usar no se elige para una fecha nueva', () => calendario.crear(dir1, { ...base, unidad: 'afa', competencia_id: 'la-copa' }), 'ya no se usa');
+  acepta('Pero sus fechas se siguen editando', () => calendario.editar(dir1, suelta.id, { ...base, unidad: 'afa', competencia_id: 'la-copa' }));
+  const filtrado = String((await pedir('/calendario?mes=2027-03&competencia=la-copa', dir1)).cuerpo);
+  ok('Se puede filtrar por competencia', filtrado.includes('Inicio de cursada') && !filtrado.includes(`data-mueve="${e.id}"`));
+  ok('El texto de encima siempre se lee', textoSobre('#153f93') === '#ffffff' && textoSobre('#66ae36') !== '#ffffff' && textoSobre('#f37b33') !== '#ffffff');
+
   calendario.quitarResponsable(dir1, 'cefa', deArea.id);
   rechaza('Sin ser más responsable ya no edita', () => calendario.mover(deArea, e.id, { desde: '2027-02-10' }), 'No podés cambiar');
 }
@@ -2419,6 +2447,7 @@ seccion('27. La misma aplicación corre en Cloudflare');
     'Entran todas como estimativas y de la temporada 2027',
     uno("SELECT count(*) AS n FROM evento_calendario WHERE estado = 'Estimativa' AND temporada = 2027").n === 17,
   );
+  ok('Cada competencia de la revista entra con su color', uno("SELECT count(*) AS n FROM evento_calendario WHERE tipo = 'Competencia' AND competencia_id IS NULL").n === 0);
   ok('Abre en el primer mes con fechas', calendario.mesParaAbrir('2026-12-21') === '2027-01');
 
   // Ensayo es otro Worker. Si le faltaran sus rutas, wrangler heredaría las de producción.

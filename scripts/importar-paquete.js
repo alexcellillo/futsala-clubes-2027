@@ -593,6 +593,7 @@ function restaurarRespaldoPropio(tablas) {
       }
     }
 
+    insertarFilas('competencia', tablas.competencia);
     insertarFilas('evento_calendario', tablas.evento_calendario);
     insertarFilas('evento_unidad', tablas.evento_unidad);
     insertarFilas('evento_responsable', tablas.evento_responsable);

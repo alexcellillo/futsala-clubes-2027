@@ -4,6 +4,9 @@ import { pagina } from '../layout.js';
 import { fechaLarga, fechaHoraCorta, sumarDias, diasEntre, lunesDe, domingoDe, mesDe, diaSemana } from '../../lib/fechas.js';
 import { UNIDADES, nombreUnidad } from '../../lib/unidades.js';
 import { TIPOS, esDe } from '../../dominio/calendario.js';
+import { comienzos } from '../../dominio/competencias.js';
+import { textoSobre } from '../../lib/colores.js';
+import { iconoDeTipo } from '../iconos-de-tipo.js';
 
 const MESES = [
   'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
@@ -43,6 +46,7 @@ export function consulta(filtros, cambios = {}) {
   const partes = [`mes=${f.mes}`];
   if (f.unidades.length > 0) partes.push(`unidad=${f.unidades.join(',')}`);
   if (f.tipo) partes.push(`tipo=${encodeURIComponent(f.tipo)}`);
+  if (f.competencia) partes.push(`competencia=${encodeURIComponent(f.competencia)}`);
   if (f.canceladas) partes.push('canceladas=1');
   return partes.join('&');
 }
@@ -52,6 +56,7 @@ const direccion = (filtros, cambios) => `/calendario?${consulta(filtros, cambios
 function pasaFiltros(e, filtros, { sinUnidad = false } = {}) {
   if (e.estado === 'Cancelada' && !filtros.canceladas) return false;
   if (filtros.tipo && e.tipo !== filtros.tipo) return false;
+  if (filtros.competencia && e.competencia_id !== filtros.competencia) return false;
   return sinUnidad || filtros.unidades.length === 0 || filtros.unidades.some((u) => esDe(e, u));
 }
 
@@ -85,13 +90,14 @@ export function render({ usuario, csrf, avisos, datos }) {
       </div>
 
       ${tiraDeMeses({ filtros, visibles })}
-      ${filtrosDeUnidad({ filtros, eventos })}
+      ${filtrosDeUnidad({ filtros, eventos, competencias: datos.competencias })}
       ${sinDia.length > 0 ? franjaSinDia({ sinDia, filtros }) : ''}
       ${grilla({ filtros, delMes, datos, puedeCargar })}
 
       <div class="cal-pie">
         <span class="cal-muestra cal-muestra--confirmada">Confirmada</span>
         <span class="cal-muestra cal-muestra--estimativa">Estimativa</span>
+        <span>Fondo: competencia. Borde izquierdo: unidad.</span>
         ${puedeCargar ? html`<span class="cal-ayuda-arrastre">Tocá un día para agregar. Arrastrá una fecha para moverla.</span>` : ''}
         <a href="${direccion(filtros, { canceladas: !filtros.canceladas })}">${filtros.canceladas ? 'Ocultar canceladas' : 'Ver canceladas'}</a>
       </div>
@@ -156,7 +162,7 @@ function tiraDeMeses({ filtros, visibles }) {
 }
 
 /** Se pueden prender varias a la vez. El número es cuántas fechas tiene la unidad en el mes. */
-function filtrosDeUnidad({ filtros, eventos }) {
+function filtrosDeUnidad({ filtros, eventos, competencias }) {
   const delMes = eventos.filter((e) => tocaMes(e, filtros.mes) && pasaFiltros(e, filtros, { sinUnidad: true }));
   return html`
     <div class="cal-filtros">
@@ -177,6 +183,12 @@ function filtrosDeUnidad({ filtros, eventos }) {
         <input type="hidden" name="mes" value="${filtros.mes}">
         ${filtros.unidades.length > 0 ? html`<input type="hidden" name="unidad" value="${filtros.unidades.join(',')}">` : ''}
         ${filtros.canceladas ? html`<input type="hidden" name="canceladas" value="1">` : ''}
+        ${competencias.length > 0
+          ? html`<select name="competencia" aria-label="Competencia" data-envia-al-cambiar>
+              <option value="">Todas las competencias</option>
+              ${competencias.map((c) => html`<option value="${c.id}" ${crudo(c.id === filtros.competencia ? 'selected' : '')}>${c.nombre}</option>`)}
+            </select>`
+          : ''}
         <select name="tipo" aria-label="Tipo de fecha" data-envia-al-cambiar>
           <option value="">Todos los tipos</option>
           ${TIPOS.map((t) => html`<option value="${t}" ${crudo(t === filtros.tipo ? 'selected' : '')}>${t}</option>`)}
@@ -187,12 +199,17 @@ function filtrosDeUnidad({ filtros, eventos }) {
 }
 
 const claseDeEvento = (e) => `cal-evento u-${e.unidad} cal-evento--${e.estado.toLowerCase()}`;
+/**
+ * Lo más específico manda: la fecha se pinta con el color de su competencia y, si no tiene,
+ * con el de la unidad. El borde izquierdo es siempre el de la unidad.
+ */
+const colorDe = (e) => (e.competencia ? `--c:${e.competencia.color};--t:${textoSobre(e.competencia.color)}` : '');
 const enlaceEvento = (e, filtros) => `/calendario/eventos/${e.id}?${consulta(filtros)}`;
 /** Quiénes están a cargo, en una línea: las personas con usuario y, si hay, la anotada a mano. */
 const aCargo = (e) =>
   [...(e.responsables || []).map((p) => `${p.nombre}${p.activo === 1 ? '' : ' (inactivo)'}`), e.responsable].filter(Boolean).join(', ');
 const descripcion = (e) =>
-  `${e.titulo}. ${nombreUnidad(e.unidad)}, ${cuando(e)}, ${e.estado.toLowerCase()}${aCargo(e) ? `. A cargo: ${aCargo(e)}` : ''}`;
+  `${e.titulo}. ${e.tipo}, ${nombreUnidad(e.unidad)}, ${cuando(e)}, ${e.estado.toLowerCase()}${aCargo(e) ? `. A cargo: ${aCargo(e)}` : ''}`;
 
 function franjaSinDia({ sinDia, filtros }) {
   return html`
@@ -200,7 +217,7 @@ function franjaSinDia({ sinDia, filtros }) {
       <span class="cal-sin-dia__titulo">En el mes, sin día definido</span>
       ${sinDia.map(
         (e) => html`
-          <a class="${claseDeEvento(e)}" href="${enlaceEvento(e, filtros)}" title="${descripcion(e)}" data-abre-dialogo>${e.titulo}</a>`,
+          <a class="${claseDeEvento(e)}" style="${colorDe(e)}" href="${enlaceEvento(e, filtros)}" title="${descripcion(e)}" data-abre-dialogo>${iconoDeTipo(e.tipo)}${e.titulo}</a>`,
       )}
     </div>`;
 }
@@ -257,11 +274,11 @@ function grilla({ filtros, delMes, datos, puedeCargar }) {
               ${renglones(conDia, lunes).map(
                 ({ e, inicio, fin, renglon, sigue, viene }) => html`
                   <a class="${claseDeEvento(e)}${viene ? ' cal-evento--viene' : ''}${sigue ? ' cal-evento--sigue' : ''}"
-                     style="grid-column:${inicio + 1} / ${fin + 2};grid-row:${renglon + 1}"
+                     style="grid-column:${inicio + 1} / ${fin + 2};grid-row:${renglon + 1};${colorDe(e)}"
                      href="${enlaceEvento(e, filtros)}" title="${descripcion(e)}" data-abre-dialogo
                      ${datos.editables.includes(e.unidad) && e.estado !== 'Cancelada'
                        ? html`draggable="true" data-mueve="${e.id}" data-desde="${e.desde}" data-version="${e.version}"`
-                       : crudo('draggable="false"')}><span>${e.hora ? html`<b>${e.hora}</b> ` : ''}${e.titulo}</span></a>`,
+                       : crudo('draggable="false"')}><span>${iconoDeTipo(e.tipo)}${e.hora ? html`<b>${e.hora}</b> ` : ''}${e.titulo}</span></a>`,
               )}
             </div>
           </div>`,
@@ -280,8 +297,9 @@ function listaDelMes({ delMes, filtros }) {
         : html`<ul class="lista-limpia">
             ${conDia.map(
               (e) => html`
-                <li class="item cal-item u-${e.unidad}${e.estado === 'Cancelada' ? ' item--cancelada' : ''}">
-                  <a class="item__titulo" href="${enlaceEvento(e, filtros)}" data-abre-dialogo>${e.titulo}</a>
+                <li class="item cal-item u-${e.unidad}${e.estado === 'Cancelada' ? ' item--cancelada' : ''}" style="${colorDe(e)}">
+                  <a class="item__titulo" href="${enlaceEvento(e, filtros)}" data-abre-dialogo><span
+                    class="cal-punto cal-punto--fecha" aria-hidden="true"></span>${e.titulo}</a>
                   <span class="item__meta">${cuando(e)} · ${nombreUnidad(e.unidad)}${aCargo(e) ? ` · ${aCargo(e)}` : ''} ${etiquetaEstado(e.estado)}</span>
                 </li>`,
             )}
@@ -301,11 +319,11 @@ export function ficha({ usuario, csrf, avisos, datos }) {
 
   const contenido = html`
     <div class="cal-ficha" data-dialogo>
-      <div class="cal-ficha__cabecera u-${evento.unidad}">
-        <span class="cal-punto" aria-hidden="true"></span>
+      <div class="cal-ficha__cabecera u-${evento.unidad}" style="${colorDe(evento)}">
+        <span class="cal-punto cal-punto--fecha" aria-hidden="true"></span>
         <div>
           <h2>${evento.titulo}</h2>
-          <p class="menor">${nombreUnidad(evento.unidad)} · ${cuando(evento)} ${etiquetaEstado(evento.estado)}</p>
+          <p class="menor">${nombreUnidad(evento.unidad)}${evento.competencia ? ` · ${evento.competencia.nombre}` : ''} · ${cuando(evento)} ${etiquetaEstado(evento.estado)}</p>
         </div>
       </div>
       ${evento.motivo_cancelacion ? ui.aviso(evento.motivo_cancelacion, { tono: 'aviso', titulo: 'Cancelada' }) : ''}
@@ -317,6 +335,7 @@ export function ficha({ usuario, csrf, avisos, datos }) {
             filtros,
             editables,
             asignables: datos.asignables,
+            competencias: datos.competencias,
             boton: 'Guardar',
           })
         : detalle(evento)}
@@ -376,6 +395,7 @@ function cambio(h) {
 function detalle(e) {
   return ui.listaDatos(html`
     ${ui.dato('Tipo', e.tipo)}
+    ${e.competencia ? ui.dato('Competencia', e.competencia.nombre) : ''}
     ${ui.dato('Cuándo', cuando(e))}
     ${ui.dato('Sede', e.sede)}
     ${ui.dato('A cargo', aCargo(e))}
@@ -388,6 +408,7 @@ function detalle(e) {
 export function nuevo({ usuario, csrf, avisos, datos }) {
   const { filtros, fecha, editables } = datos;
   const elegida = filtros.unidades.find((u) => editables.includes(u)) || editables[0];
+  const deCompetencia = datos.competencias.find((c) => c.id === filtros.competencia && c.activa === 1 && editables.includes(c.unidad));
   const contenido = html`
     <div class="cal-ficha" data-dialogo>
       <h2>Agregar al calendario</h2>
@@ -395,7 +416,8 @@ export function nuevo({ usuario, csrf, avisos, datos }) {
         accion: '/calendario/eventos',
         csrf,
         evento: {
-          unidad: elegida,
+          unidad: deCompetencia?.unidad || elegida,
+          competencia_id: deCompetencia?.id || null,
           tipo: filtros.tipo || 'Competencia',
           precision: 'dia',
           desde: fecha,
@@ -408,6 +430,7 @@ export function nuevo({ usuario, csrf, avisos, datos }) {
         filtros,
         editables,
         asignables: datos.asignables,
+        competencias: datos.competencias,
         boton: 'Agregar',
       })}
     </div>`;
@@ -466,7 +489,34 @@ function eleccionDeResponsables({ evento, asignables }) {
       : ''}`;
 }
 
-function formularioDeEvento({ accion, csrf, evento, filtros, editables, asignables, boton }) {
+/**
+ * Agrupadas por unidad. `data-comienzos` le sirve a app.js para proponer la competencia
+ * mientras se escribe el nombre.
+ */
+function eleccionDeCompetencia({ evento, editables, competencias }) {
+  const posibles = competencias.filter((c) => editables.includes(c.unidad) && (c.activa === 1 || c.id === evento.competencia_id));
+  if (posibles.length === 0) return '';
+  return html`
+    <label class="campo">
+      <span class="campo__etiqueta">Competencia</span>
+      <select name="competencia_id" data-competencia>
+        <option value="">Ninguna: usa el color de la unidad</option>
+        ${UNIDADES.filter((u) => posibles.some((c) => c.unidad === u.id)).map(
+          (u) => html`
+            <optgroup label="${u.nombre}">
+              ${posibles
+                .filter((c) => c.unidad === u.id)
+                .map(
+                  (c) => html`<option value="${c.id}" data-unidad="${c.unidad}" data-comienzos="${comienzos(c).join('|')}"
+                    ${crudo(c.id === evento.competencia_id ? 'selected' : '')}>${c.nombre}</option>`,
+                )}
+            </optgroup>`,
+        )}
+      </select>
+    </label>`;
+}
+
+function formularioDeEvento({ accion, csrf, evento, filtros, editables, asignables, competencias, boton }) {
   const meses = opcionesDeMes(evento);
   const conDia = evento.precision === 'dia';
   return ui.formulario({
@@ -486,6 +536,7 @@ function formularioDeEvento({ accion, csrf, evento, filtros, editables, asignabl
         })}
         ${ui.seleccion({ nombre: 'tipo', etiqueta: 'Tipo', valor: evento.tipo, opciones: TIPOS.map((t) => ({ valor: t, texto: t })) })}
       </div>
+      ${eleccionDeCompetencia({ evento, editables, competencias })}
       <fieldset class="cal-form__precision">
         <legend class="campo__etiqueta">Cuándo</legend>
         <label class="casilla"><input type="radio" name="precision" value="dia" ${crudo(conDia ? 'checked' : '')}><span>Día exacto</span></label>

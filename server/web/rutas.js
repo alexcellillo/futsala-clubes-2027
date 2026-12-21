@@ -19,6 +19,7 @@ import * as disponibilidad from '../dominio/disponibilidad.js';
 import * as consultas from '../dominio/consultas.js';
 import * as exportar from '../dominio/exportar.js';
 import * as calendario from '../dominio/calendario.js';
+import * as competencias from '../dominio/competencias.js';
 import { IDS_UNIDADES, nombreUnidad } from '../lib/unidades.js';
 
 import * as paginaInicio from './paginas/inicio.js';
@@ -128,6 +129,9 @@ export const rutas = [
   ['POST', '/admin/solicitudes/:id/rechazar', rechazarSolicitud],
   ['POST', '/admin/unidades/:unidad/responsables', agregarResponsable],
   ['POST', '/admin/unidades/:unidad/responsables/:id/quitar', quitarResponsable],
+  ['POST', '/admin/competencias', crearCompetencia],
+  ['POST', '/admin/competencias/revista', cargarCompetencias],
+  ['POST', '/admin/competencias/:id', editarCompetencia],
   ['POST', '/admin/parametros', guardarParametros],
   ['POST', '/admin/conflictos/:id/resolver', resolverConflicto],
 
@@ -938,6 +942,7 @@ function datosAdmin() {
     ultimoAcceso,
     enlaceGenerado: null,
     responsables: calendario.responsables(),
+    competencias: competencias.todas().map((c) => ({ ...c, fechas: competencias.cuantasFechas(c.id) })),
   };
 }
 
@@ -1016,6 +1021,24 @@ function quitarResponsable(ctx) {
   };
 }
 
+function crearCompetencia(ctx) {
+  const creada = competencias.crear(ctx.usuario, ctx.cuerpo);
+  return { redirect: '/admin#competencias', aviso: { tono: 'exito', texto: `Agregamos ${creada.nombre}.` } };
+}
+
+function editarCompetencia(ctx) {
+  const cambiada = competencias.editar(ctx.usuario, ctx.params.id, ctx.cuerpo);
+  return { redirect: '/admin#competencias', aviso: { tono: 'exito', texto: `Guardamos los cambios de ${cambiada.nombre}.` } };
+}
+
+function cargarCompetencias(ctx) {
+  const { creadas, asociadas } = calendario.cargarCompetencias(ctx.usuario);
+  return {
+    redirect: '/admin#competencias',
+    aviso: { tono: 'exito', texto: `Cargamos ${creadas} competencias y les pusimos color a ${asociadas} fechas.` },
+  };
+}
+
 function guardarParametros(ctx) {
   usuarios.guardarParametros(ctx.usuario, ctx.cuerpo);
   return { redirect: '/admin#parametros', aviso: { tono: 'exito', texto: 'Guardamos los parámetros del ciclo.' } };
@@ -1033,10 +1056,12 @@ function filtrosDeCalendario(parametros) {
   const mes = parametros.get('mes') || '';
   const tipo = parametros.get('tipo') || '';
   const pedidas = (parametros.get('unidad') || '').split(',');
+  const competencia = competencias.obtener(parametros.get('competencia'));
   return {
     mes: /^20\d{2}-(0[1-9]|1[0-2])$/.test(mes) ? mes : calendario.mesParaAbrir(hoy()),
     unidades: IDS_UNIDADES.filter((id) => pedidas.includes(id)),
     tipo: calendario.TIPOS.includes(tipo) ? tipo : '',
+    competencia: competencia?.id || '',
     canceladas: parametros.get('canceladas') === '1',
   };
 }
@@ -1054,6 +1079,7 @@ function verCalendario(ctx) {
         // El año entero más los bordes: enero y diciembre muestran días de otro año.
         eventos: calendario.entre(sumarDias(`${anio}-01-01`, -7), sumarDias(`${anio}-12-31`, 7)),
         editables: calendario.unidadesEditables(ctx.usuario),
+        competencias: competencias.todas(),
         ofrecerRevista: auth.esDireccion(ctx.usuario) && !calendario.hayFechas(),
       },
     }),
@@ -1070,7 +1096,7 @@ function verNuevoEvento(ctx) {
   const pedida = ctx.query.get('fecha');
   const deHoy = hoy();
   const fecha = esFecha(pedida) ? pedida : deHoy.startsWith(filtros.mes) ? deHoy : `${filtros.mes}-01`;
-  return { html: paginaCalendario.nuevo({ ...ctx, datos: { filtros, fecha, editables, asignables: calendario.asignables() } }) };
+  return { html: paginaCalendario.nuevo({ ...ctx, datos: { filtros, fecha, editables, asignables: calendario.asignables(), competencias: competencias.todas() } }) };
 }
 
 function verEvento(ctx) {
@@ -1086,6 +1112,7 @@ function verEvento(ctx) {
         editables: calendario.unidadesEditables(ctx.usuario),
         historial: calendario.historialDe(evento.id),
         asignables: calendario.asignables(evento),
+        competencias: competencias.todas(),
       },
     }),
   };
@@ -1099,6 +1126,7 @@ function volverAlCalendario(ctx, evento, texto) {
   // Con un filtro puesto que la deja afuera, parecería que no se guardó.
   if (filtros.unidades.length > 0 && !filtros.unidades.some((u) => calendario.esDe(evento, u))) filtros.unidades = [];
   if (filtros.tipo && filtros.tipo !== evento.tipo) filtros.tipo = '';
+  if (filtros.competencia && filtros.competencia !== evento.competencia_id) filtros.competencia = '';
   return {
     redirect: `/calendario?${paginaCalendario.consulta(filtros)}`,
     aviso: { tono: 'exito', texto: `${texto}: ${evento.titulo}, ${paginaCalendario.cuando(evento)}.` },

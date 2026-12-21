@@ -559,14 +559,16 @@ input[type="checkbox"] { width: auto; }
 .google-ingreso__mensaje:empty{display:none}
 
 /* --- Calendario ----------------------------------------------------------- */
-/* El color es de la unidad, no de la competencia. Van con texto blanco encima: todos
-   pasan 4,5:1. Los mismos en claro y en oscuro, para que la unidad se reconozca igual. */
+/* Una fecha se pinta con el color de su competencia (--c, que viene de la base, con --t para
+   el texto) y, si no tiene, con el de la unidad (--u). El borde izquierdo es la unidad.
+   Los de unidad van con texto blanco encima (todos pasan 4,5:1) y esquivan los de las copas:
+   verde Munich, naranja Premier, morado Estrellas. */
 .u-afa { --u: #0369a1; }
 .u-liga { --u: #1e3a8a; }
-.u-bafi { --u: #c2410c; }
-.u-cefa { --u: #15803d; }
-.u-eventos { --u: #a21caf; }
-.u-viajes { --u: #854d0e; }
+.u-bafi { --u: #7a1f3d; }
+.u-cefa { --u: #475569; }
+.u-eventos { --u: #c2257a; }
+.u-viajes { --u: #5c4033; }
 
 .solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .cal { display: grid; gap: .8rem; }
@@ -587,7 +589,12 @@ input[type="checkbox"] { width: auto; }
 .cal-meses__mes.es-activa { background: var(--acento-tenue); border-color: var(--acento); color: var(--acento-oscuro); }
 
 .cal-filtros { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; justify-content: space-between; }
+.cal-tipo { display: flex; flex-wrap: wrap; gap: .5rem; }
 .cal-tipo select { width: auto; font-size: .85rem; }
+.competencia { display: flex; gap: .7rem; align-items: flex-start; }
+.competencia__muestra { width: 1.6rem; height: 1.6rem; border-radius: 6px; flex: none; }
+.competencia__datos { flex: 1; min-width: 0; display: grid; gap: .2rem; }
+input[type="color"] { padding: .2rem; min-height: 2.6rem; cursor: pointer; }
 .cal-punto { width: .7rem; height: .7rem; border-radius: 50%; flex: none; background: var(--u); box-shadow: 0 0 0 1px rgba(255, 255, 255, .35); }
 .cal-unidad { display: inline-flex; align-items: center; gap: .4rem; color: var(--tinta-suave); }
 .cal-unidad small { font-variant-numeric: tabular-nums; opacity: .75; }
@@ -598,14 +605,17 @@ input[type="checkbox"] { width: auto; }
   display: block; min-width: 0; padding: .12rem .4rem; border-radius: 5px;
   font-size: .78rem; font-weight: 600; line-height: 1.35; text-decoration: none;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  background: var(--u); color: #fff; border: 1px solid var(--u);
+  background: var(--c, var(--u)); color: var(--t, #fff); border: 1px solid var(--c, var(--u)); border-left: 5px solid var(--u);
 }
 .cal-evento:hover { filter: brightness(1.08); }
 .cal-evento--estimativa {
-  background: color-mix(in srgb, var(--u) 13%, var(--superficie)); color: var(--tinta);
-  border: 1px dashed color-mix(in srgb, var(--u) 65%, var(--tinta-tenue)); border-left: 4px solid var(--u);
+  background: color-mix(in srgb, var(--c, var(--u)) 45%, var(--superficie)); color: var(--tinta);
+  border: 1px dashed var(--c, var(--u)); border-left: 5px solid var(--u);
 }
 .cal-evento--cancelada { background: var(--superficie-2); color: var(--tinta-tenue); border-color: var(--borde); text-decoration: line-through; }
+.cal-tipo-icono { width: .85em; height: .85em; margin-right: .3em; vertical-align: -.08em; }
+.cal-punto--fecha { background: var(--c, var(--u)); }
+.cal-item .cal-punto { display: inline-block; margin-right: .35rem; }
 .cal-evento--viene { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .cal-evento--sigue { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .cal-evento[draggable="true"] { cursor: grab; }
@@ -659,6 +669,8 @@ a.cal-dia__crear:focus-visible { outline-offset: -2px; }
   .cal-filtros .pestanas { flex-wrap: nowrap; overflow-x: auto; margin: 0 -1rem; padding: .1rem 1rem .3rem; }
   .cal-filtros .pestana { flex: none; }
   .cal-filtros { min-width: 0; }
+  .cal-tipo { flex: 1 1 100%; flex-wrap: nowrap; max-width: 100%; }
+  .cal-tipo select { flex: 1 1 0; min-width: 0; }
   .cal-filtros > * { min-width: 0; max-width: calc(100% + 2rem); }
   .cal-semana { min-height: 3.6rem; }
   .cal-dias span { padding: .3rem 0; text-align: center; }

@@ -13,6 +13,7 @@ export const TABLAS = [
   'parametros',
   'historial',
   'conflicto',
+  'competencia',
   'evento_calendario',
   'evento_unidad',
   'evento_responsable',

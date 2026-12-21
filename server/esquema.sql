@@ -603,11 +603,24 @@ CREATE INDEX IF NOT EXISTS ausencia_usuario_idx ON ausencia (usuario_id, desde);
 -- sumar una unidad no obligue a reconstruir tablas.
 -- ---------------------------------------------------------------------------
 
+-- Las competencias y su color, que pinta la fecha en el calendario. No se borran: se
+-- dejan de usar (activa = 0).
+CREATE TABLE IF NOT EXISTS competencia (
+  id        TEXT PRIMARY KEY,
+  nombre    TEXT NOT NULL UNIQUE CHECK (length(trim(nombre)) >= 2),
+  unidad    TEXT NOT NULL,
+  color     TEXT NOT NULL CHECK (length(color) = 7 AND color GLOB '#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'),
+  activa    INTEGER NOT NULL DEFAULT 1 CHECK (activa IN (0, 1)),
+  creado_en TEXT NOT NULL,
+  version   INTEGER NOT NULL DEFAULT 1
+);
+
 CREATE TABLE IF NOT EXISTS evento_calendario (
   id                 TEXT PRIMARY KEY,
   temporada          INTEGER NOT NULL CHECK (temporada BETWEEN 2020 AND 2100),
   unidad             TEXT NOT NULL,
   titulo             TEXT NOT NULL CHECK (length(trim(titulo)) >= 2),
+  competencia_id     TEXT REFERENCES competencia(id) ON DELETE RESTRICT,
   tipo               TEXT NOT NULL CHECK (tipo IN ('Competencia', 'Evento', 'Viaje', 'Cursada', 'Vencimiento', 'Receso', 'Otro')),
   desde              TEXT NOT NULL CHECK (desde GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'),
   hasta              TEXT NOT NULL CHECK (hasta GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'),
