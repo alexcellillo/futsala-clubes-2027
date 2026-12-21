@@ -593,6 +593,9 @@ function restaurarRespaldoPropio(tablas) {
       }
     }
 
+    insertarFilas('evento_calendario', tablas.evento_calendario);
+    insertarFilas('evento_unidad', tablas.evento_unidad);
+    insertarFilas('unidad_responsable', tablas.unidad_responsable);
     insertarFilas('historial', tablas.historial);
     insertarFilas('conflicto', tablas.conflicto);
   });

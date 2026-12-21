@@ -15,7 +15,9 @@ CREATE TABLE IF NOT EXISTS usuario (
   -- Ingreso con contraseña propia (scrypt con sal individual; nunca la contraseña).
   clave_hash    TEXT,
   -- Identificador de la cuenta Google vinculada (verificada por Firebase).
-  google_sub    TEXT
+  google_sub    TEXT,
+  -- 'calendario': entra solo al calendario anual; no ve clubes, actas ni reuniones.
+  alcance       TEXT NOT NULL DEFAULT 'completo' CHECK (alcance IN ('completo', 'calendario'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS usuario_google_sub ON usuario(google_sub) WHERE google_sub IS NOT NULL;
 
@@ -594,3 +596,55 @@ CREATE TABLE IF NOT EXISTS ausencia (
 );
 
 CREATE INDEX IF NOT EXISTS ausencia_usuario_idx ON ausencia (usuario_id, desde);
+
+-- ---------------------------------------------------------------------------
+-- Calendario anual, comun a las unidades de negocio.
+-- Los codigos de unidad estan en server/lib/unidades.js; los valida el dominio, para que
+-- sumar una unidad no obligue a reconstruir tablas.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS evento_calendario (
+  id                 TEXT PRIMARY KEY,
+  temporada          INTEGER NOT NULL CHECK (temporada BETWEEN 2020 AND 2100),
+  unidad             TEXT NOT NULL,
+  titulo             TEXT NOT NULL CHECK (length(trim(titulo)) >= 2),
+  tipo               TEXT NOT NULL CHECK (tipo IN ('Competencia', 'Evento', 'Viaje', 'Cursada', 'Vencimiento', 'Receso', 'Otro')),
+  desde              TEXT NOT NULL CHECK (desde GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'),
+  hasta              TEXT NOT NULL CHECK (hasta GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'),
+  -- 'mes': solo se sabe en que meses cae. No se dibuja en un dia para no inventar una fecha.
+  precision          TEXT NOT NULL DEFAULT 'dia' CHECK (precision IN ('dia', 'mes')),
+  hora               TEXT CHECK (hora IS NULL OR hora GLOB '[0-2][0-9]:[0-5][0-9]'),
+  estado             TEXT NOT NULL DEFAULT 'Estimativa' CHECK (estado IN ('Estimativa', 'Confirmada', 'Cancelada')),
+  sede               TEXT,
+  responsable        TEXT,
+  notas              TEXT,
+  motivo_cancelacion TEXT,
+  creado_por_id      TEXT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+  creado_en          TEXT NOT NULL,
+  version            INTEGER NOT NULL DEFAULT 1,
+  CHECK (hasta >= desde),
+  CHECK (estado <> 'Confirmada' OR precision = 'dia'),
+  CHECK (estado <> 'Cancelada' OR length(trim(motivo_cancelacion)) > 0)
+);
+
+CREATE INDEX IF NOT EXISTS evento_calendario_fechas_idx ON evento_calendario (desde, hasta);
+
+CREATE TRIGGER IF NOT EXISTS evento_calendario_sin_borrar BEFORE DELETE ON evento_calendario
+BEGIN
+  SELECT RAISE(ABORT, 'Las fechas del calendario no se borran: se cancelan con motivo');
+END;
+
+-- Otras unidades a las que la fecha tambien les importa, ademas de la duena.
+CREATE TABLE IF NOT EXISTS evento_unidad (
+  evento_id  TEXT NOT NULL REFERENCES evento_calendario(id) ON DELETE RESTRICT,
+  unidad     TEXT NOT NULL,
+  PRIMARY KEY (evento_id, unidad)
+);
+
+-- Quien carga y edita las fechas de cada unidad, ademas de Direccion.
+CREATE TABLE IF NOT EXISTS unidad_responsable (
+  unidad     TEXT NOT NULL,
+  usuario_id TEXT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+  creado_en  TEXT NOT NULL,
+  PRIMARY KEY (unidad, usuario_id)
+);

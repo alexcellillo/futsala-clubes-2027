@@ -1,5 +1,5 @@
 import { uno, todos, ejecutar, enTransaccion } from '../db.js';
-import { nuevoId, exigirDireccion, ROLES } from '../auth.js';
+import { nuevoId, exigirDireccion, PERFILES, desglosarPerfil } from '../auth.js';
 import { ahora } from '../lib/fechas.js';
 import { ErrorNegocio, ErrorNoEncontrado } from '../lib/errores.js';
 import * as v from '../lib/validar.js';
@@ -12,10 +12,11 @@ export function listar({ incluirInactivos = true } = {}) {
   );
 }
 
+/** A quién se le puede asignar trabajo con clubes: quien solo ve el calendario no entra. */
 export function activos(rol = null) {
   return rol
-    ? todos('SELECT * FROM usuario WHERE activo = 1 AND rol = ? ORDER BY nombre', rol)
-    : todos('SELECT * FROM usuario WHERE activo = 1 ORDER BY nombre');
+    ? todos(`SELECT * FROM usuario WHERE activo = 1 AND alcance = 'completo' AND rol = ? ORDER BY nombre`, rol)
+    : todos(`SELECT * FROM usuario WHERE activo = 1 AND alcance = 'completo' ORDER BY nombre`);
 }
 
 export function obtener(id) {
@@ -37,17 +38,18 @@ export function crear(actor, datos) {
   const nombre = v.textoObligatorio(datos.nombre, 'El nombre', { minimo: 2 });
   const correo = v.email(datos.email, 'El correo');
   if (!correo) throw new ErrorNegocio('El correo es obligatorio.', { campo: 'email' });
-  const rol = v.opcion(datos.rol, ROLES, 'El rol');
+  const { rol, alcance } = desglosarPerfil(v.opcion(datos.rol, PERFILES, 'El rol'));
   const activo = v.booleano(datos.activo);
 
   return enTransaccion(() => {
     const id = nuevoId();
     ejecutar(
-      'INSERT INTO usuario (id, email, nombre, rol, activo, creado_en) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO usuario (id, email, nombre, rol, alcance, activo, creado_en) VALUES (?, ?, ?, ?, ?, ?, ?)',
       id,
       correo,
       nombre,
       rol,
+      alcance,
       activo,
       ahora(),
     );
@@ -57,7 +59,7 @@ export function crear(actor, datos) {
       entidad: 'usuario',
       entidadId: id,
       estadoPosterior: `${rol}${activo ? ' activo' : ' inactivo'}`,
-      datosPosteriores: { email: correo, nombre, rol, activo },
+      datosPosteriores: { email: correo, nombre, rol, alcance, activo },
     });
     return obtener(id);
   });
@@ -72,7 +74,7 @@ export function cambiarAcceso(actor, usuarioId, datos) {
   const objetivo = obtener(usuarioId);
   if (!objetivo) throw new ErrorNoEncontrado('Ese usuario no existe.');
 
-  const rol = v.opcion(datos.rol, ROLES, 'El rol');
+  const { rol, alcance } = desglosarPerfil(v.opcion(datos.rol, PERFILES, 'El rol'));
   const activo = v.booleano(datos.activo);
 
   // Nadie toca su propio acceso desde los formularios ordinarios, ni para dejarlo igual:
@@ -100,13 +102,13 @@ export function cambiarAcceso(actor, usuarioId, datos) {
   const nombre = datos.nombre === undefined ? objetivo.nombre : v.textoObligatorio(datos.nombre, 'El nombre', { minimo: 2 });
 
   return enTransaccion(() => {
-    const anterior = { nombre: objetivo.nombre, rol: objetivo.rol, activo: objetivo.activo };
+    const anterior = { nombre: objetivo.nombre, rol: objetivo.rol, alcance: objetivo.alcance, activo: objetivo.activo };
     const actualizado = actualizar({
       tabla: 'usuario',
       id: objetivo.id,
-      campos: { nombre, rol, activo },
+      campos: { nombre, rol, alcance, activo },
       version: datos.version ?? null,
-      etiquetas: { nombre: 'Nombre', rol: 'Rol', activo: 'Activo' },
+      etiquetas: { nombre: 'Nombre', rol: 'Rol', alcance: 'Alcance', activo: 'Activo' },
       volverA: '/admin',
     });
     registrar({
@@ -117,7 +119,7 @@ export function cambiarAcceso(actor, usuarioId, datos) {
       estadoAnterior: `${anterior.rol}${anterior.activo ? ' activo' : ' inactivo'}`,
       estadoPosterior: `${rol}${activo ? ' activo' : ' inactivo'}`,
       datosAnteriores: anterior,
-      datosPosteriores: { nombre, rol, activo },
+      datosPosteriores: { nombre, rol, alcance, activo },
     });
     return actualizado;
   });

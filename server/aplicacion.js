@@ -44,6 +44,13 @@ export async function atender({ req, url, leerCuerpo }) {
     });
   }
 
+  // Quien solo tiene acceso al calendario no llega a ninguna otra pantalla, ni escribiendo
+  // la dirección a mano.
+  if (!auth.alcanza(usuario, coincidencia.patron)) {
+    if (req.method === 'GET') return responder(303, { redirect: '/calendario' });
+    return responder(403, { texto: 'Tu acceso es solo al calendario.' });
+  }
+
   let cuerpo = {};
   if (req.method === 'POST') {
     cuerpo = formulario(await leerCuerpo());
@@ -197,7 +204,7 @@ function buscarRuta(metodo, ruta) {
         break;
       }
     }
-    if (coincide) return { manejador, params };
+    if (coincide) return { manejador, params, patron };
   }
   return null;
 }

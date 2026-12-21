@@ -2214,9 +2214,108 @@ seccion('25. Lo que hacía falta para el uso diario');
   );
 }
 
-// --- 26. La misma aplicación corre en Cloudflare ----------------------------
+// --- 26. Calendario anual y acceso recortado --------------------------------
 
-seccion('26. La misma aplicación corre en Cloudflare');
+seccion('26. Calendario anual, permisos por unidad y acceso solo al calendario');
+{
+  const calendario = await import('../server/dominio/calendario.js');
+  const { atender } = await import('../server/aplicacion.js');
+  const auth = await import('../server/auth.js');
+
+  const deArea = usuarios.crear(dir1, { nombre: 'Persona de CEFA', email: 'cefa@example.invalid', rol: 'Calendario', activo: '1' });
+  const consulta = usuarios.crear(dir1, { nombre: 'Persona de Consulta', email: 'lectora@example.invalid', rol: 'Consulta', activo: '1' });
+  ok('"Solo calendario" es Consulta con el alcance recortado', deArea.rol === 'Consulta' && deArea.alcance === 'calendario');
+  ok('Quien solo ve el calendario no aparece para asignarle reuniones', !usuarios.activos().some((u) => u.id === deArea.id));
+
+  const pedir = (ruta, usuario, { cuerpo = null } = {}) =>
+    atender({
+      req: {
+        method: cuerpo ? 'POST' : 'GET',
+        headers: { host: 'localhost', cookie: usuario ? auth.cookieSesion(usuario.id).split(';')[0] : '' },
+        socket: { remoteAddress: '127.0.0.1' },
+      },
+      url: new URL(`http://localhost${ruta}`),
+      leerCuerpo: async () => new URLSearchParams({ csrf: auth.tokenCsrf(usuario?.id), ...cuerpo }).toString(),
+    });
+  const destino = (r) => r.cabeceras.find(([n]) => n === 'location')?.[1];
+
+  for (const ruta of ['/', '/clubes', '/agenda', '/historial', '/admin', '/exportar/json', '/exportar/csv/usuario']) {
+    const r = await pedir(ruta, deArea);
+    ok(`Quien solo ve el calendario no abre ${ruta}`, r.estado === 303 && destino(r) === '/calendario');
+  }
+  ok('Ni manda formularios de otras pantallas', (await pedir('/clubes', deArea, { cuerpo: { nombre: 'Club X' } })).estado === 403);
+  ok('El calendario sí lo abre', (await pedir('/calendario', deArea)).estado === 200);
+  ok('Sin sesión el calendario no se ve', (await pedir('/calendario', null)).estado === 403);
+
+  for (const ruta of ['/exportar', '/exportar/json', '/exportar/csv/usuario']) {
+    ok(`Consulta no puede exportar por ${ruta}`, (await pedir(ruta, consulta)).estado === 403);
+  }
+  ejecutar("UPDATE usuario SET clave_hash = 'hash-secreto', google_sub = 'google-secreto' WHERE id = ?", consulta.id);
+  const bajada = String((await pedir('/exportar/json', dir1)).cuerpo);
+  ok('Dirección exporta, sin contraseñas ni cuentas de Google', bajada.includes('lectora@example.invalid') && !/clave_hash|google_sub|-secreto/.test(bajada));
+  ok('Tampoco salen en el CSV', !/clave_hash|google_sub|-secreto/.test(String((await pedir('/exportar/csv/usuario', dir1)).cuerpo)));
+
+  // Fechas.
+  const base = { unidad: 'cefa', titulo: 'Inicio de cursada', tipo: 'Cursada', precision: 'dia', desde: '2027-03-30', hasta: '2027-04-02', estado: 'Estimativa' };
+  rechaza('Sin ser responsable no se cargan fechas', () => calendario.crear(deArea, base), 'No podés cambiar');
+  rechaza('Los responsables los elige Dirección', () => calendario.agregarResponsable(consulta, 'cefa', deArea.id), 'Solo Dirección');
+  calendario.agregarResponsable(dir1, 'cefa', deArea.id);
+  let e = acepta('El responsable carga fechas de su unidad', () => calendario.crear(deArea, { ...base, con_liga: '1', con_cefa: '1' }));
+  ok('Se guardan las otras unidades, sin repetir la dueña', e.involucradas.join() === 'liga');
+  ok('La temporada sale del año de inicio', e.temporada === 2027);
+  rechaza('Pero no de otra unidad', () => calendario.crear(deArea, { ...base, unidad: 'viajes' }), 'Viajes');
+  rechaza('Ni puede pasarla a una unidad ajena', () => calendario.editar(deArea, e.id, { ...base, unidad: 'viajes' }), 'Viajes');
+  rechaza('Un ayudante sin unidad tampoco', () => calendario.mover(colab, e.id, { desde: '2027-04-01' }), 'No podés cambiar');
+
+  ok(
+    'Aparece en los dos meses que toca',
+    ['03', '04'].every((m) => calendario.entre(`2027-${m}-01`, `2027-${m}-30`).some((x) => x.id === e.id)),
+  );
+  e = calendario.mover(deArea, e.id, { desde: '2027-02-26', version: e.version });
+  ok('Moverla conserva la duración', e.desde === '2027-02-26' && e.hasta === '2027-03-01');
+  let conflicto = null;
+  try {
+    calendario.mover(dir1, e.id, { desde: '2027-05-01', version: 1 });
+  } catch (error) {
+    conflicto = error;
+  }
+  ok('Mover sobre una versión vieja avisa y no pisa', conflicto instanceof ErrorConflictoVersion && calendario.obtener(e.id).desde === '2027-02-26');
+
+  rechaza('El fin no puede ser anterior al inicio', () => calendario.crear(dir1, { ...base, hasta: '2027-03-01' }), 'anterior');
+  rechaza('El 31 de febrero no existe', () => calendario.crear(dir1, { ...base, desde: '2027-02-31', hasta: '' }), 'fecha válida|no existe');
+  rechaza('No se confirma sin el día exacto', () => calendario.crear(dir1, { ...base, precision: 'mes', mes_desde: '2027-04', mes_hasta: '2027-07', estado: 'Confirmada' }), 'día exacto');
+  const porMes = calendario.crear(dir1, { ...base, precision: 'mes', mes_desde: '2027-04', mes_hasta: '2027-07' });
+  ok('Por mes toma meses enteros', porMes.desde === '2027-04-01' && porMes.hasta === '2027-07-31');
+  rechaza('Una fecha por mes no se arrastra a un día', () => calendario.mover(dir1, porMes.id, { desde: '2027-04-10' }), 'no tiene día');
+
+  rechaza('Cancelar pide motivo', () => calendario.cancelar(deArea, e.id, { motivo: '' }), 'motivo');
+  e = calendario.cancelar(deArea, e.id, { motivo: 'Se posterga un año' });
+  ok('Cancelada queda guardada con su motivo', e.estado === 'Cancelada' && e.motivo_cancelacion === 'Se posterga un año');
+  rechaza('Cancelada no se edita', () => calendario.editar(deArea, e.id, base), 'Reactivala');
+  e = calendario.reactivar(deArea, e.id, {});
+  ok('Vuelve como estimativa', e.estado === 'Estimativa' && e.motivo_cancelacion === null);
+  rechaza('La base no deja borrar fechas', () => ejecutar('DELETE FROM evento_calendario WHERE id = ?', porMes.id), 'no se borran');
+  ok('Cada cambio queda en el historial', calendario.historialDe(e.id).length === 4);
+  rechaza('La revista no se carga encima de fechas existentes', () => calendario.cargarRevista(dir1), 'ya tiene fechas');
+
+  // Pantalla.
+  const pagina = String((await pedir('/calendario?mes=2027-02&unidad=cefa', deArea)).cuerpo);
+  ok('El mes muestra la fecha y la deja mover a su responsable', pagina.includes('Inicio de cursada') && pagina.includes(`data-mueve="${e.id}"`));
+  ok('Con otro filtro no aparece', !String((await pedir('/calendario?mes=2027-02&unidad=viajes', deArea)).cuerpo).includes('Inicio de cursada'));
+  ok('La unidad involucrada también la ve', String((await pedir('/calendario?mes=2027-02&unidad=liga', deArea)).cuerpo).includes('Inicio de cursada'));
+  const lectura = String((await pedir('/calendario?mes=2027-02', consulta)).cuerpo);
+  ok('Quien no carga ve la fecha sin controles para cambiarla', lectura.includes('Inicio de cursada') && !lectura.includes('data-mueve') && !lectura.includes('/calendario/nuevo'));
+  const alta = await pedir('/calendario/eventos', deArea, { cuerpo: { ...base, titulo: '<b>Mesa</b>', desde: '2027-06-10', hasta: '', filtros: 'mes=2027-02&unidad=viajes' } });
+  ok('Al agregar vuelve al mes de la fecha, sin el filtro que la taparía', destino(alta) === '/calendario?mes=2027-06');
+  ok('El nombre se muestra como texto', !String((await pedir('/calendario?mes=2027-06', deArea)).cuerpo).includes('<b>Mesa</b>'));
+
+  calendario.quitarResponsable(dir1, 'cefa', deArea.id);
+  rechaza('Sin ser más responsable ya no edita', () => calendario.mover(deArea, e.id, { desde: '2027-02-10' }), 'No podés cambiar');
+}
+
+// --- 27. La misma aplicación corre en Cloudflare ----------------------------
+
+seccion('27. La misma aplicación corre en Cloudflare');
 {
   const { atender } = await import('../server/aplicacion.js');
   const { usarMotorExterno, textoDelEsquema, enLaNube } = await import('../server/db.js');
@@ -2287,6 +2386,19 @@ seccion('26. La misma aplicación corre en Cloudflare');
   enTransaccion(() => enTransaccion(() => ejecutar("INSERT INTO prueba_nube VALUES ('b')")));
   ok('Las transacciones anidadas usan la del motor una sola vez', uno('SELECT count(*) AS n FROM prueba_nube').n === 1);
   ok('Nunca se mandó un BEGIN suelto', transacciones >= 3);
+
+  const calendario = await import('../server/dominio/calendario.js');
+  ejecutar(
+    "INSERT INTO usuario (id, email, nombre, rol, activo, creado_en) VALUES ('d', 'd@example.invalid', 'Dirección', 'Direccion', 1, ?)",
+    ahora(),
+  );
+  const direccion = uno("SELECT * FROM usuario WHERE id = 'd'");
+  ok('Con el calendario vacío se cargan las fechas de la revista', calendario.cargarRevista(direccion) === 17);
+  ok(
+    'Entran todas como estimativas y de la temporada 2027',
+    uno("SELECT count(*) AS n FROM evento_calendario WHERE estado = 'Estimativa' AND temporada = 2027").n === 17,
+  );
+  ok('Abre en el primer mes con fechas', calendario.mesParaAbrir('2026-12-21') === '2027-01');
 }
 
 // --- Cierre -----------------------------------------------------------------

@@ -227,6 +227,8 @@ const COLUMNAS_AGREGADAS = [
   // Ingreso con contraseña y con Google (Firebase).
   ['usuario', 'clave_hash', 'TEXT'],
   ['usuario', 'google_sub', 'TEXT'],
+  // Quien solo ve el calendario anual (gente de las áreas).
+  ['usuario', 'alcance', `TEXT NOT NULL DEFAULT 'completo' CHECK (alcance IN ('completo', 'calendario'))`],
 ];
 
 /**
