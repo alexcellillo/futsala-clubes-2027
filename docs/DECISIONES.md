@@ -251,6 +251,16 @@ prendida** (camino A de `DESPLIEGUE.md`), en vez de un servidor pago.
 - Cloudflare Access (código por correo para entrar) queda sin activar hasta que Facundo
   lo autorice: es un mensaje que le llega a alguien, aunque no lo mande la aplicación.
 
+## Ensayo separado de producción
+
+Decidido el 21/12/2026. Hasta entonces ensayo y producción eran un mismo Worker con dos
+bases: los datos estaban separados, pero publicar algo para probarlo cambiaba también el
+código que usaba el equipo.
+
+- **Son dos Workers**, cada uno con su base y sus claves. Los pasos están en DESPLIEGUE.md.
+- **Los comandos de ensayo no leen `.env`**, donde está la clave de producción, ni la base
+  de la computadora: usan `.env.ensayo` y una base temporal con datos ficticios.
+
 ## Lo que no se hizo a propósito
 
 - Cobros, jugadores, torneos y administración deportiva: fuera de alcance.

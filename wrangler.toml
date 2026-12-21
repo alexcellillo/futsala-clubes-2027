@@ -1,5 +1,9 @@
 # Publicación en Cloudflare (cuenta futsala.it). Sin secretos: FUTSALA_SECRETO y
 # FUTSALA_MUDANZA se cargan con `npx wrangler secret put`, nunca acá.
+#
+# Son dos Workers separados, cada uno con su código, su base y sus claves:
+#   npm run ensayo publicar            ensayo.futsalagestion.com.ar (el bloque del final)
+#   npx wrangler deploy --env=""       PRODUCCIÓN: solo con autorización expresa
 name = "futsala-reuniones"
 main = "server/cloudflare/worker.js"
 compatibility_date = "2026-06-01"
@@ -9,11 +13,9 @@ workers_dev = false
 # - El dominio principal va como ruta: el Worker atiende antes de que el pedido llegue al
 #   registro DNS del túnel viejo de la laptop. Para volver atrás alcanza con sacar esta
 #   línea y publicar: el túnel sigue ahí.
-# - ensayo.* tiene su propia base, para probar sin tocar la real (ver worker.js).
 # - nube.* llega a la base real; se usó para mudarla y sirve para mantenimiento.
 routes = [
   { pattern = "futsalagestion.com.ar/*", zone_name = "futsalagestion.com.ar" },
-  { pattern = "ensayo.futsalagestion.com.ar", custom_domain = true },
   { pattern = "nube.futsalagestion.com.ar", custom_domain = true },
 ]
 
@@ -40,3 +42,19 @@ fallthrough = true
 FUTSALA_PUBLICO = "1"
 FUTSALA_PROXY = "1"
 FUTSALA_BASE_URL = "https://futsalagestion.com.ar"
+
+# --- Ensayo -----------------------------------------------------------------
+# Otro Worker, para probar una versión nueva sin cambiar la que usa el equipo.
+# `routes` tiene que estar: si falta, wrangler hereda las de producción.
+[env.ensayo]
+name = "futsala-ensayo"
+routes = [{ pattern = "ensayo.futsalagestion.com.ar", custom_domain = true }]
+
+[[env.ensayo.durable_objects.bindings]]
+name = "BASE"
+class_name = "BaseFutsala"
+
+[env.ensayo.vars]
+FUTSALA_PUBLICO = "1"
+FUTSALA_PROXY = "1"
+FUTSALA_BASE_URL = "https://ensayo.futsalagestion.com.ar"

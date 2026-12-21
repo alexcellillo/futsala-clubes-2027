@@ -73,8 +73,8 @@ function aRespuesta({ estado, cabeceras, cuerpo }) {
 
 export default {
   async fetch(request, env) {
-    // ensayo.futsalagestion.com.ar tiene su propia base, separada de la real, para
-    // probar sin tocar nada de lo que usa el equipo.
+    // Ensayo es otro Worker, con su propia base (ver wrangler.toml). Esta distinción queda
+    // como resguardo: aunque ese dominio volviera a apuntar acá, nunca abriría la base real.
     const nombre = new URL(request.url).hostname.startsWith('ensayo.') ? 'ensayo' : 'futsala';
     const base = env.BASE.get(env.BASE.idFromName(nombre));
     return base.fetch(request);

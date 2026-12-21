@@ -2399,6 +2399,15 @@ seccion('27. La misma aplicación corre en Cloudflare');
     uno("SELECT count(*) AS n FROM evento_calendario WHERE estado = 'Estimativa' AND temporada = 2027").n === 17,
   );
   ok('Abre en el primer mes con fechas', calendario.mesParaAbrir('2026-12-21') === '2027-01');
+
+  // Ensayo es otro Worker. Si le faltaran sus rutas, wrangler heredaría las de producción.
+  const { readFileSync } = await import('node:fs');
+  const configuracion = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
+  const [produccion, ensayo] = configuracion.split('[env.ensayo]');
+  const dominios = (texto) => [...texto.matchAll(/pattern = "([^"]+)"/g)].map((m) => m[1]);
+  ok('Ensayo atiende solo su dominio', dominios(ensayo).join() === 'ensayo.futsalagestion.com.ar');
+  ok('Producción no atiende el dominio de ensayo', !dominios(produccion).some((d) => d.startsWith('ensayo.')));
+  ok('Cada uno se publica con su propio nombre', /^name = "futsala-ensayo"$/m.test(ensayo) && /^name = "futsala-reuniones"$/m.test(produccion));
 }
 
 // --- Cierre -----------------------------------------------------------------

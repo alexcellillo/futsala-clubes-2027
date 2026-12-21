@@ -3,6 +3,48 @@
 Para que entren los cinco desde cualquier lado. Hay dos caminos, y la diferencia es si
 existe una máquina que quede prendida. **El elegido es el A** (11/11/2026).
 
+Lo que está publicado hoy en futsalagestion.com.ar es un Worker de Cloudflare
+(`wrangler.toml` y `server/cloudflare/`), que no depende de ninguna computadora. Los
+caminos A y B son los anteriores.
+
+## Probar una versión nueva en ensayo
+
+`ensayo.futsalagestion.com.ar` es **otro Worker** (`futsala-ensayo`), con su código, su
+base y sus claves. Publicar ahí no cambia la versión que usa el equipo.
+
+Desde la computadora que tiene acceso a la cuenta de Cloudflare, en la carpeta del
+proyecto y con la versión que se quiere probar:
+
+```
+npx wrangler@4 login         # una sola vez: abre el navegador
+npm run ensayo publicar      # publica; crea las claves de ensayo la primera vez
+npm run ensayo datos         # carga clubes y usuarios ficticios (solo si está vacío)
+npm run ensayo enlace        # enlace para entrar como Dirección ficticia
+```
+
+- **La primera vez**, el dominio `ensayo.` todavía está asignado al Worker de producción
+  (`futsala-reuniones`). Wrangler avisa y pregunta si se lo pasa al nuevo: hay que decir
+  que sí. Mirar que el dominio que nombra sea **solo** el de ensayo.
+- La base vieja de ensayo queda guardada en el Worker de producción, sin dirección que la
+  muestre. No se borra ni se copia.
+- Las claves quedan en `.env.ensayo`, que no se versiona. Si se pierde, borrarlo y
+  volver a publicar crea otras; las sesiones abiertas en ensayo se cierran.
+- En ensayo no hay ingreso con Google: se entra con el enlace.
+- Van solo datos ficticios. Los datos reales de los clubes no se copian a ensayo.
+
+## Publicar en producción
+
+**Solo con autorización expresa.** En orden:
+
+1. Comprobar que el código a publicar incluye todo lo que ya está en producción. Si algo
+   se publicó desde una rama que no se subió a GitHub, publicar desde GitHub lo saca.
+2. `node scripts/nube.js respaldo https://futsalagestion.com.ar`
+3. `npx wrangler@4 deploy --env=""`
+4. Entrar y revisar. Para volver al código anterior: `npx wrangler@4 rollback`. Vuelve el
+   código, no los datos; las columnas y tablas nuevas quedan, y el código anterior las
+   ignora. **Ojo:** el código anterior al calendario tampoco conoce el acceso "Solo
+   calendario", así que antes de volver hay que desactivar a esas personas.
+
 ## Camino A: Cloudflare Tunnel (si hay una máquina que queda prendida)
 
 La aplicación sigue corriendo en esa máquina y Cloudflare la publica en internet con
