@@ -11,7 +11,7 @@
 // - Los enlaces de un solo uso siguen andando, para recuperar el acceso.
 import { scryptSync, randomBytes, timingSafeEqual } from 'node:crypto';
 import { uno, todos, ejecutar, enTransaccion } from '../db.js';
-import { nuevoId, exigirDireccion, exigirActivo, ROLES } from '../auth.js';
+import { nuevoId, exigirDireccion, exigirActivo, PERFILES, desglosarPerfil } from '../auth.js';
 import { ahora } from '../lib/fechas.js';
 import { ErrorNegocio, ErrorNoEncontrado, ErrorPermiso } from '../lib/errores.js';
 import * as v from '../lib/validar.js';
@@ -220,7 +220,7 @@ function solicitudParaResolver(actor, id) {
 /** Aprobar crea el usuario con el rol elegido y conserva su contraseña o su Google. */
 export function aprobar(actor, id, datos) {
   const solicitud = solicitudParaResolver(actor, id);
-  const rol = v.opcion(datos.rol, ROLES, 'El rol');
+  const { rol, alcance } = desglosarPerfil(v.opcion(datos.rol, PERFILES, 'El rol'));
   if (uno('SELECT id FROM usuario WHERE email = ?', solicitud.email)) {
     throw new ErrorNegocio('Ya existe un usuario con ese correo.', { ayuda: 'Rechazá la solicitud: esa persona ya tiene acceso.' });
   }
@@ -231,8 +231,8 @@ export function aprobar(actor, id, datos) {
     const usuarioId = nuevoId();
     const sello = ahora();
     ejecutar(
-      `INSERT INTO usuario (id, email, nombre, rol, activo, creado_en, clave_hash, google_sub)
-       VALUES (?, ?, ?, ?, 1, ?, ?, ?)`,
+      `INSERT INTO usuario (id, email, nombre, rol, activo, creado_en, clave_hash, google_sub, alcance)
+       VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)`,
       usuarioId,
       solicitud.email,
       solicitud.nombre,
@@ -240,6 +240,7 @@ export function aprobar(actor, id, datos) {
       sello,
       solicitud.clave_hash,
       solicitud.google_sub,
+      alcance,
     );
     ejecutar(
       `UPDATE solicitud_acceso SET estado = 'aprobada', resuelta_en = ?, resuelta_por_id = ?, usuario_id = ? WHERE id = ?`,
@@ -259,6 +260,7 @@ export function aprobar(actor, id, datos) {
         email: solicitud.email,
         nombre: solicitud.nombre,
         rol,
+        alcance,
         ingresa_con: [solicitud.clave_hash ? 'contraseña' : null, solicitud.google_sub ? 'Google' : null].filter(Boolean).join(' y '),
       },
     });

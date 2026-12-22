@@ -132,6 +132,35 @@ export function validarCsrf(usuarioId, token) {
 
 export const ROLES = ['Direccion', 'Ayudante', 'Consulta'];
 
+/**
+ * Lo que Dirección elige al dar acceso. "Calendario" no es un rol más: es Consulta con el
+ * alcance recortado, para que la gente de las áreas vea el calendario y nada de los clubes.
+ */
+export const PERFILES = [...ROLES, 'Calendario'];
+
+export function desglosarPerfil(perfil) {
+  return perfil === 'Calendario' ? { rol: 'Consulta', alcance: 'calendario' } : { rol: perfil, alcance: 'completo' };
+}
+
+export function perfilDe(usuario) {
+  return usuario.alcance === 'calendario' ? 'Calendario' : usuario.rol;
+}
+
+export function soloCalendario(usuario) {
+  return !!usuario && usuario.alcance === 'calendario';
+}
+
+/**
+ * Pantallas que puede abrir quien solo tiene el calendario. Es una lista de lo permitido y
+ * se mira el patrón de la ruta: una pantalla nueva queda cerrada hasta que se la agregue acá.
+ */
+const SECCIONES_DE_CALENDARIO = ['calendario', 'cuenta', 'sesion', 'entrar', 'registrarse'];
+
+export function alcanza(usuario, patron) {
+  if (!soloCalendario(usuario)) return true;
+  return SECCIONES_DE_CALENDARIO.includes(patron.split('/')[1]);
+}
+
 export function esDireccion(usuario) {
   return !!usuario && usuario.activo === 1 && usuario.rol === 'Direccion';
 }

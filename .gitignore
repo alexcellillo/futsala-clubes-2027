@@ -16,6 +16,7 @@ equipo.json
 
 # --- Secretos ---------------------------------------------------------------
 .env
+.env.*
 secreto-sesion.txt
 enlaces-de-acceso.log
 

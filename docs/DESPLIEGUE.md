@@ -3,6 +3,69 @@
 Para que entren los cinco desde cualquier lado. Hay dos caminos, y la diferencia es si
 existe una máquina que quede prendida. **El elegido es el A** (11/11/2026).
 
+Lo que está publicado hoy en futsalagestion.com.ar es un Worker de Cloudflare
+(`wrangler.toml` y `server/cloudflare/`), que no depende de ninguna computadora. Los
+caminos A y B son los anteriores.
+
+## Probar una versión nueva en ensayo
+
+`ensayo.futsalagestion.com.ar` es **otro Worker** (`futsala-ensayo`), con su código, su
+base y sus claves. Publicar ahí no cambia la versión que usa el equipo.
+
+Desde la computadora que tiene acceso a la cuenta de Cloudflare, en la carpeta del
+proyecto y con la versión que se quiere probar:
+
+```
+npx wrangler@4 login         # una sola vez: abre el navegador
+npm run ensayo publicar      # publica; crea las claves de ensayo la primera vez
+npm run ensayo datos         # carga clubes y usuarios ficticios (solo si está vacío)
+npm run ensayo enlace        # solo si hiciera falta: enlace para entrar como Dirección
+```
+
+- **La primera vez**, el dominio `ensayo.` todavía está asignado al Worker de producción
+  (`futsala-reuniones`). Wrangler avisa y pregunta si se lo pasa al nuevo: hay que decir
+  que sí. Mirar que el dominio que nombra sea **solo** el de ensayo.
+- La base vieja de ensayo queda guardada en el Worker de producción, sin dirección que la
+  muestre. No se borra ni se copia.
+- Las claves quedan en `.env.ensayo`, que no se versiona. Si se pierde, borrarlo y
+  volver a publicar crea otras; las sesiones abiertas en ensayo se cierran.
+- **Se entra sin enlace:** cualquier pantalla abre directamente como Dirección ficticia, y
+  con *Cambiar de rol* se prueban las otras personas. Cualquiera
+  que tenga la dirección puede entrar y cambiar cosas, así que ahí no van datos reales.
+  Producción no lo permite (ver `server/lib/ensayo.js`). Para cerrarlo, sacar
+  `FUTSALA_ENSAYO` de `wrangler.toml` y volver a publicar ensayo.
+- Van solo datos ficticios. Los datos reales de los clubes no se copian a ensayo.
+
+## Publicar en producción
+
+**Solo con autorización expresa.** En orden:
+
+1. Comprobar que el código a publicar incluye todo lo que ya está en producción. Si algo
+   se publicó desde una rama que no se subió a GitHub, publicar desde GitHub lo saca.
+2. En la carpeta que hace el respaldo diario, `npm run respaldo`. Tiene que terminar bien.
+3. Anotar la versión publicada (`npx wrangler@4 deployments list --env=""`), para poder volver.
+4. `npx wrangler@4 deploy --env="" --keep-vars`. Sin `--keep-vars`, Wrangler borra las
+   variables cargadas desde el panel de Cloudflare.
+5. Entrar y revisar.
+6. **Actualizar la carpeta del respaldo diario** a la misma versión y correr `npm run
+   respaldo` de nuevo. El respaldo arma la copia con el esquema de esa carpeta: si la base
+   publicada tiene tablas nuevas y la carpeta no, falla todos los días.
+
+**Pasar el calendario de ensayo a producción** (una sola vez, con el de producción vacío):
+
+```
+node --env-file=.env.ensayo scripts/nube.js respaldo https://ensayo.futsalagestion.com.ar
+node scripts/nube.js calendario https://futsalagestion.com.ar <correo de Dirección> <respaldo.json>
+```
+
+Viajan las competencias y las fechas, a nombre de esa persona. No viajan clubes, usuarios ni
+responsables asignados: en ensayo son ficticios.
+
+Para volver al código anterior: `npx wrangler@4 rollback <versión> --env=""`. Vuelve el
+código, no los datos; las columnas y tablas nuevas quedan, y el código anterior las ignora.
+**Ojo:** el código anterior al calendario tampoco conoce el acceso "Solo calendario", así que
+antes de volver hay que desactivar a esas personas.
+
 ## Camino A: Cloudflare Tunnel (si hay una máquina que queda prendida)
 
 La aplicación sigue corriendo en esa máquina y Cloudflare la publica en internet con

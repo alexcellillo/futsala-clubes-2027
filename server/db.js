@@ -227,6 +227,9 @@ const COLUMNAS_AGREGADAS = [
   // Ingreso con contraseña y con Google (Firebase).
   ['usuario', 'clave_hash', 'TEXT'],
   ['usuario', 'google_sub', 'TEXT'],
+  // Quien solo ve el calendario anual (gente de las áreas).
+  ['usuario', 'alcance', `TEXT NOT NULL DEFAULT 'completo' CHECK (alcance IN ('completo', 'calendario'))`],
+  ['evento_calendario', 'competencia_id', 'TEXT REFERENCES competencia(id) ON DELETE RESTRICT'],
 ];
 
 /**
@@ -315,10 +318,8 @@ function normalizarSql(texto) {
 
 function migrar(conexion) {
   for (const [tabla, columna, tipo] of COLUMNAS_AGREGADAS) {
-    const existe = conexion
-      .prepare(`SELECT count(*) AS n FROM pragma_table_info(?) WHERE name = ?`)
-      .get(tabla, columna).n;
-    if (!existe) {
+    // Si la tabla entera es nueva para esta base, la crea el esquema ya con sus columnas.
+    if (tiene(conexion, tabla, 'id') && !tiene(conexion, tabla, columna)) {
       conexion.exec(`ALTER TABLE ${tabla} ADD COLUMN ${columna} ${tipo}`);
     }
   }

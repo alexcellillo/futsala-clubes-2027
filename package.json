@@ -19,6 +19,7 @@
     "mover-datos": "node scripts/mover-datos.js",
     "acceso": "node scripts/acceso.js",
     "prioridades": "node scripts/prioridades.js",
-    "respaldo": "node scripts/respaldo.js"
+    "respaldo": "node scripts/respaldo.js",
+    "ensayo": "node scripts/ensayo.js"
   }
 }

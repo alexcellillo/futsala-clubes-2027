@@ -39,7 +39,7 @@ export function estado(valor, { tono = null, titulo = null } = {}) {
 }
 
 export function etiquetaRol(rol) {
-  const texto = rol === 'Direccion' ? 'Dirección' : rol;
+  const texto = rol === 'Direccion' ? 'Dirección' : rol === 'Calendario' ? 'Solo calendario' : rol;
   return estado(texto, { tono: TONOS[rol] || 'neutro' });
 }
 

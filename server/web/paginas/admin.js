@@ -1,6 +1,8 @@
 import { html } from '../html.js';
 import * as ui from '../ui.js';
 import { pagina } from '../layout.js';
+import { perfilDe } from '../../auth.js';
+import { UNIDADES } from '../../lib/unidades.js';
 import { fechaCorta, fechaHoraCorta } from '../../lib/fechas.js';
 
 /**
@@ -55,7 +57,8 @@ function accesoDe({ csrf, u, datos }) {
 const OPCIONES_ROL = [
   { valor: 'Direccion', texto: 'Dirección' },
   { valor: 'Ayudante', texto: 'Ayudante' },
-  { valor: 'Consulta', texto: 'Consulta' },
+  { valor: 'Consulta', texto: 'Consulta (ve todo)' },
+  { valor: 'Calendario', texto: 'Solo calendario' },
 ];
 
 /** Personas que se registraron solas. Hasta que Dirección elige un rol, no entran. */
@@ -82,7 +85,7 @@ function solicitudes({ csrf, datos }) {
                   csrf,
                   clase: 'en-linea',
                   cuerpo: html`
-                    ${ui.seleccion({ nombre: 'rol', etiqueta: 'Rol', valor: 'Consulta', opciones: OPCIONES_ROL })}
+                    ${ui.seleccion({ nombre: 'rol', etiqueta: 'Rol', valor: 'Calendario', opciones: OPCIONES_ROL })}
                     ${ui.boton('Aprobar', { clase: 'boton boton--chico' })}`,
                 })}
                 ${ui.formulario({
@@ -96,6 +99,126 @@ function solicitudes({ csrf, datos }) {
             </li>`,
         )}
       </ul>`,
+  });
+}
+
+/** Quién carga las fechas de cada unidad en el calendario, además de Dirección. */
+function responsablesDeUnidad({ csrf, datos, esDireccion }) {
+  return ui.tarjeta({
+    titulo: 'Responsables por unidad',
+    id: 'unidades',
+    subtitulo: 'Cargan y editan en el calendario las fechas de su unidad. Dirección edita todas.',
+    cuerpo: html`
+      <ul class="lista-limpia">
+        ${UNIDADES.map((u) => {
+          const actuales = datos.responsables.filter((r) => r.unidad === u.id);
+          const candidatos = datos.usuarios.filter(
+            (p) => p.activo === 1 && p.rol !== 'Direccion' && !actuales.some((r) => r.id === p.id),
+          );
+          return html`
+            <li class="item cal-item u-${u.id}">
+              <span class="item__titulo">${u.nombre}</span>
+              <div class="acciones-fila">
+                ${actuales.length === 0 ? html`<span class="item__meta">Sin responsable: la carga Dirección.</span>` : ''}
+                ${actuales.map(
+                  (r) => html`
+                    <span class="item__meta">${r.nombre}${r.activo === 1 ? '' : ' (inactivo)'}
+                      ${esDireccion
+                        ? ui.formulario({
+                            accion: `/admin/unidades/${u.id}/responsables/${r.id}/quitar`,
+                            csrf,
+                            clase: 'en-linea',
+                            cuerpo: ui.boton('Quitar', { clase: 'boton boton--texto boton--chico' }),
+                          })
+                        : ''}
+                    </span>`,
+                )}
+              </div>
+              ${esDireccion && candidatos.length > 0
+                ? ui.formulario({
+                    accion: `/admin/unidades/${u.id}/responsables`,
+                    csrf,
+                    clase: 'formulario--filas',
+                    cuerpo: html`
+                      ${ui.seleccion({
+                        nombre: 'usuario_id',
+                        etiqueta: `Sumar responsable de ${u.nombre}`,
+                        opciones: candidatos.map((p) => ({ valor: p.id, texto: p.nombre })),
+                        vacioTexto: 'Elegí una persona',
+                        obligatorio: true,
+                      })}
+                      <div style="align-self:end">${ui.boton('Sumar', { clase: 'boton boton--secundario boton--chico' })}</div>`,
+                  })
+                : ''}
+            </li>`;
+        })}
+      </ul>`,
+  });
+}
+
+/** El color de cada competencia es el que pinta sus fechas en el calendario. */
+function competenciasYColores({ csrf, datos, esDireccion }) {
+  const unidades = UNIDADES.map((u) => ({ valor: u.id, texto: u.nombre }));
+  const campos = (c = { nombre: '', unidad: 'liga', color: '#475569' }) => html`
+    ${ui.campo({ nombre: 'nombre', etiqueta: 'Nombre', valor: c.nombre, obligatorio: true, atributos: 'minlength="2" maxlength="80"' })}
+    ${ui.seleccion({ nombre: 'unidad', etiqueta: 'Unidad', valor: c.unidad, opciones: unidades, bloqueado: c.fechas > 0 ? 'Ya tiene fechas' : null })}
+    ${ui.campo({ nombre: 'color', etiqueta: 'Color', tipo: 'color', valor: c.color })}`;
+  const nombreDe = (id) => UNIDADES.find((u) => u.id === id)?.nombre || id;
+
+  return ui.tarjeta({
+    titulo: 'Competencias y colores',
+    id: 'competencias',
+    subtitulo: 'El color de cada una pinta sus fechas en el calendario.',
+    cuerpo: html`
+      ${datos.competencias.length > 0
+        ? html`<ul class="lista-limpia">
+            ${datos.competencias.map(
+              (c) => html`
+                <li class="item competencia">
+                  <span class="competencia__muestra" style="background:${c.color}" aria-hidden="true"></span>
+                  <div class="competencia__datos">
+                    <span class="item__titulo">${c.nombre}</span>
+                    <span class="item__meta">${nombreDe(c.unidad)} · ${c.fechas === 1 ? '1 fecha' : `${c.fechas} fechas`}${c.activa === 1 ? '' : ' · en desuso'}</span>
+                    ${esDireccion
+                      ? ui.detalleAbrible({
+                          titulo: 'Editar',
+                          cuerpo: ui.formulario({
+                            accion: `/admin/competencias/${c.id}`,
+                            csrf,
+                            version: c.version,
+                            clase: 'formulario--filas',
+                            cuerpo: html`${campos(c)}
+                              ${ui.casilla({ nombre: 'activa', etiqueta: 'En uso', marcada: c.activa === 1 })}
+                              <div style="align-self:end">${ui.boton('Guardar', { clase: 'boton boton--secundario boton--chico' })}</div>`,
+                          }),
+                        })
+                      : ''}
+                  </div>
+                </li>`,
+            )}
+          </ul>`
+        : html`<p>Todavía no hay competencias.</p>`}
+      ${esDireccion && datos.competencias.length === 0
+        ? ui.formulario({
+            accion: '/admin/competencias/revista',
+            csrf,
+            cuerpo: html`
+              <p class="menor">Crea las diez de la revista 2027 con su color y se lo pone a las fechas ya cargadas que empiecen con ese nombre.</p>
+              <div>${ui.boton('Cargar las competencias de la revista')}</div>`,
+          })
+        : ''}
+      ${esDireccion
+        ? ui.detalleAbrible({
+            titulo: 'Agregar una competencia',
+            cuerpo: ui.formulario({
+              accion: '/admin/competencias',
+              csrf,
+              clase: 'formulario--filas',
+              cuerpo: html`${campos()}
+                <div style="align-self:end">${ui.boton('Agregar', { clase: 'boton boton--chico' })}</div>`,
+            }),
+          })
+        : ''}`,
   });
 }
 
@@ -124,7 +247,7 @@ export function render({ usuario, csrf, avisos, datos }) {
                 <div class="fila-entre">
                   <span class="item__titulo">${u.nombre}${u.id === usuario?.id ? ' (vos)' : ''}</span>
                   <span class="acciones-fila">
-                    ${ui.etiquetaRol(u.rol)}
+                    ${ui.etiquetaRol(perfilDe(u))}
                     ${u.activo === 1 ? ui.estado('activo', { tono: 'exito' }) : ui.estado('inactivo', { tono: 'aviso' })}
                   </span>
                 </div>
@@ -142,12 +265,8 @@ export function render({ usuario, csrf, avisos, datos }) {
                         ${ui.seleccion({
                           nombre: 'rol',
                           etiqueta: 'Rol',
-                          valor: u.rol,
-                          opciones: [
-                            { valor: 'Direccion', texto: 'Dirección' },
-                            { valor: 'Ayudante', texto: 'Ayudante' },
-                            { valor: 'Consulta', texto: 'Consulta' },
-                          ],
+                          valor: perfilDe(u),
+                          opciones: OPCIONES_ROL,
                         })}
                         <div style="align-self:end">
                           ${ui.casilla({ nombre: 'activo', etiqueta: 'Activo', marcada: u.activo === 1 })}
@@ -177,11 +296,7 @@ export function render({ usuario, csrf, avisos, datos }) {
                       nombre: 'rol',
                       etiqueta: 'Rol',
                       valor: 'Ayudante',
-                      opciones: [
-                        { valor: 'Direccion', texto: 'Dirección' },
-                        { valor: 'Ayudante', texto: 'Ayudante' },
-                        { valor: 'Consulta', texto: 'Consulta' },
-                      ],
+                      opciones: OPCIONES_ROL,
                     })}
                     <div style="align-self:end">${ui.casilla({ nombre: 'activo', etiqueta: 'Activo', marcada: true })}</div>
                     <div style="align-self:end">${ui.boton('Agregar usuario', { clase: 'boton boton--chico' })}</div>`,
@@ -193,6 +308,10 @@ export function render({ usuario, csrf, avisos, datos }) {
               )}`
           : ''}`,
     })}
+
+    ${responsablesDeUnidad({ csrf, datos, esDireccion })}
+
+    ${competenciasYColores({ csrf, datos, esDireccion })}
 
     ${ui.tarjeta({
       titulo: 'Parámetros del ciclo',

@@ -1,7 +1,7 @@
 # Decisiones y límites
 
 Registro de lo que se decidió al pasar del prototipo AppSheet a esta aplicación, para que
-nada quede como acuerdo tácito. Actualizado el 02/11/2026.
+nada quede como acuerdo tácito. Actualizado el 21/12/2026.
 
 ## Arquitectura
 
@@ -161,6 +161,12 @@ ningún compromiso abierto y ningún conflicto de duplicados.
   27/11/2026 también carga el **contacto del club** (localidad, contacto, correo y
   teléfono): estaba vacío en los 245 clubes y es quien llama. No toca nombre, prioridad,
   responsable ni notas del club, ni equipo, plan, cantidades o resultado final.
+- **Solo calendario** (21/12/2026): para la gente de las áreas. Es Consulta con el alcance
+  recortado (`usuario.alcance`): abre el calendario y su cuenta, nada más. El servidor tiene
+  la lista de lo que puede abrir, así que una pantalla nueva nace cerrada para ellos.
+- **Exportar datos es solo de Dirección** (21/12/2026). Antes lo podía hacer cualquier
+  usuario activo, y la descarga traía los hashes de las contraseñas. Ya no salen: quien
+  restaure desde esa descarga vuelve a entrar con un enlace y crea su contraseña.
 - **Consulta:** lectura. Usuario inactivo o sin identidad: sin acceso a los datos.
 - Nadie cambia su propio rol ni su propio acceso desde los formularios, ni siquiera para
   dejarlo igual. Siempre tiene que quedar al menos una Dirección activa.
@@ -170,6 +176,30 @@ exclusiva de Dirección porque la restricción por responsable no estaba impleme
 lo está, aplicada en servidor y probada (usuario activo + rol + ser el responsable + tarea
 abierta), así que el colaborador que toma el acta puede cargar y resolver sus propias tareas,
 que es el paso 6 del circuito. No se amplió nada más.
+
+## Calendario anual
+
+Definido por Alex el 21/12/2026: mensual, editable y con filtros por unidad de negocio.
+
+- **Es otra cosa que la Agenda.** La Agenda son reuniones con clubes; el calendario, las
+  fechas de las seis unidades (`server/lib/unidades.js`). Es interno: los clubes no entran.
+- **Cargan Dirección y el responsable de cada unidad**, que se elige en Administración. Es
+  independiente del rol: alguien con "Solo calendario" puede ser responsable.
+- **Lo que solo se sabe por mes no se dibuja en un día.** Va en una franja arriba de la
+  grilla. Ponerlo en el día 1 sería inventar una fecha que alguien después repite.
+- **Para confirmar hace falta el día exacto**; lo exige también la base.
+- **No se borra: se cancela con motivo**, y cada cambio queda en el historial.
+- **El color lo da lo más específico** (21/12/2026): el fondo es el de la competencia y, si no
+  tiene, el de la unidad. La unidad va siempre en el borde izquierdo, el tipo en un ícono y
+  lo estimativo en punteado: tres colores en una barra chica no se distinguen. Los de las
+  competencias salen de la revista 2027 y Dirección los cambia en Administración. El texto de
+  encima se elige solo, oscuro o blanco, según cuál se lea. Los de unidad son una propuesta:
+  esquivan los de las copas.
+- **Los responsables de una fecha son usuarios, y puede haber varios** (21/12/2026). Es lo
+  que hace falta para poder avisarles más adelante; hoy no se manda ningún aviso. Estar a
+  cargo no da permiso para editar: eso sale de la unidad. Lo que se había escrito a mano se
+  conserva y se muestra aparte, sin adivinar a qué usuario corresponde.
+- **Las fechas de la revista 2027** se cargan con un botón, solo si el calendario está vacío.
 
 ## Concurrencia
 
@@ -230,6 +260,18 @@ prendida** (camino A de `DESPLIEGUE.md`), en vez de un servidor pago.
   reintenta una tarea que no arranca, no un programa que termina con error.
 - Cloudflare Access (código por correo para entrar) queda sin activar hasta que Facundo
   lo autorice: es un mensaje que le llega a alguien, aunque no lo mande la aplicación.
+
+## Ensayo separado de producción
+
+Decidido el 21/12/2026. Hasta entonces ensayo y producción eran un mismo Worker con dos
+bases: los datos estaban separados, pero publicar algo para probarlo cambiaba también el
+código que usaba el equipo.
+
+- **Son dos Workers**, cada uno con su base y sus claves. Los pasos están en DESPLIEGUE.md.
+- **Los comandos de ensayo no leen `.env`**, donde está la clave de producción, ni la base
+  de la computadora: usan `.env.ensayo` y una base temporal con datos ficticios.
+- **A ensayo se entra sin enlace**, directamente como una persona ficticia. Hacen falta tres cosas a
+  la vez (configuración, dominio y correo ficticio) y producción no cumple las dos primeras.
 
 ## Lo que no se hizo a propósito
 

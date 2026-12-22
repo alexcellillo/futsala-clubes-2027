@@ -1,10 +1,13 @@
-// Dos puertas de mantenimiento, fuera de las pantallas: exportar la base entera (para
-// respaldos) e importarla (para la mudanza desde la computadora). Las dos piden la
+// Puertas de mantenimiento, fuera de las pantallas: exportar la base entera (para
+// respaldos), importarla (para la mudanza desde la computadora), traer el calendario de
+// ensayo y generar un enlace de acceso. Todas piden la
 // clave FUTSALA_MUDANZA, que se carga como secreto de Cloudflare y no está en el
 // repositorio. Sin esa clave configurada, las puertas no existen.
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { uno, todos } from '../db.js';
 import * as accesos from '../dominio/accesos.js';
+import * as calendario from '../dominio/calendario.js';
+import { ErrorNegocio } from '../lib/errores.js';
 
 export async function atenderSistema({ request, url, env, storage, esquema }) {
   if (!autorizado(request, env)) return new Response('No encontrado', { status: 404 });
@@ -17,6 +20,9 @@ export async function atenderSistema({ request, url, env, storage, esquema }) {
   }
   if (request.method === 'POST' && url.pathname === '/_sistema/importar') {
     return json(importar(storage, esquema, await request.json()));
+  }
+  if (request.method === 'POST' && url.pathname === '/_sistema/calendario') {
+    return json(traerCalendario(await request.json()));
   }
   return new Response('No encontrado', { status: 404 });
 }
@@ -93,6 +99,18 @@ function enlace({ email } = {}, base) {
   if (usuario.activo !== 1) return { ok: false, motivo: 'Ese usuario está inactivo.' };
   const { token, expiraEn } = accesos.generar(usuario.id, { motivo: 'Generado desde la consola (nube).' });
   return { ok: true, nombre: usuario.nombre, rol: usuario.rol, expiraEn, enlace: accesos.enlaceDe(token, base) };
+}
+
+/** Suma el calendario de otra base a esta, a nombre de una Dirección que exista acá. */
+export function traerCalendario({ email, tablas } = {}) {
+  const usuario = uno('SELECT * FROM usuario WHERE email = ?', String(email || '').trim().toLowerCase());
+  if (!usuario) return { ok: false, motivo: 'No hay ningún usuario con ese correo.' };
+  try {
+    return { ok: true, ...calendario.trasladar(usuario, tablas) };
+  } catch (error) {
+    if (error instanceof ErrorNegocio) return { ok: false, motivo: error.message };
+    throw error;
+  }
 }
 
 function json(datos) {

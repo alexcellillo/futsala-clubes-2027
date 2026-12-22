@@ -173,6 +173,26 @@ function celda(columna, valor, fila) {
  */
 export function sesion({ usuario, csrf, avisos, datos }) {
   const contenido = html`
+    ${datos.personasDeEnsayo?.length > 0
+      ? ui.tarjeta({
+          titulo: 'Entrar a ensayo',
+          tono: 'acento',
+          subtitulo: 'Elegí con qué rol querés probar. No hace falta enlace ni contraseña.',
+          cuerpo: html`
+            <div class="ensayo-personas">
+              ${datos.personasDeEnsayo.map((p) =>
+                ui.formulario({
+                  accion: '/sesion/ensayo',
+                  csrf,
+                  cuerpo: html`
+                    <input type="hidden" name="usuario_id" value="${p.id}">
+                    ${ui.boton(p.nombre, { clase: p.rol === 'Direccion' ? 'boton' : 'boton boton--secundario' })}`,
+                }),
+              )}
+            </div>`,
+        })
+      : ''}
+
     ${ui.tarjeta({
       titulo: 'Entrar',
       tono: 'acento',

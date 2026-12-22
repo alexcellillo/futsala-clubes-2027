@@ -1,5 +1,7 @@
 import { html, crudo, aTexto } from './html.js';
 import { etiquetaRol } from './ui.js';
+import { esDireccion, perfilDe, soloCalendario } from '../auth.js';
+import { esEnsayo } from '../lib/ensayo.js';
 
 // Los íconos toman el color del texto, así sirven igual en la barra clara y en la oscura.
 const ESCUDO = crudo(`
@@ -17,10 +19,18 @@ const CALENDARIO = crudo(`
     <path d="M7.2 13.6h1.9M11.1 13.6H13M14.9 13.6h1.9M7.2 17.2h1.9M11.1 17.2H13M14.9 17.2h1.9"/>
   </svg>`);
 
+const ANUAL = crudo(`
+  <svg class="icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+       stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <rect x="3.2" y="4.2" width="17.6" height="16.6" rx="2.6"/>
+    <path d="M3.2 9.4h17.6M6.6 13.2h7.4M10 17h7.4"/>
+  </svg>`);
+
 const PRINCIPALES = [
   { href: '/', texto: 'Inicio', icono: '◧' },
   { href: '/clubes', texto: 'Clubes', icono: ESCUDO },
   { href: '/agenda', texto: 'Agenda', icono: CALENDARIO },
+  { href: '/calendario', texto: 'Calendario', icono: ANUAL },
   { href: '/compromisos', texto: 'Tareas', icono: '✓' },
   { href: '/reconfirmacion', texto: 'Reconfirmar', icono: '↻' },
 ];
@@ -29,9 +39,17 @@ const SECUNDARIAS = [
   { href: '/disponibilidad', texto: 'Disponibilidad' },
   { href: '/historial', texto: 'Historial' },
   { href: '/admin', texto: 'Administración' },
-  { href: '/exportar', texto: 'Exportar datos' },
+  { href: '/exportar', texto: 'Exportar datos', soloDireccion: true },
   { href: '/acerca', texto: 'Estado de la app' },
 ];
+
+/** Cada uno ve en el menú solo lo que puede abrir. El permiso está en el servidor. */
+function menuDe(usuario) {
+  if (soloCalendario(usuario)) {
+    return { principales: PRINCIPALES.filter((i) => i.href === '/calendario'), secundarias: [{ href: '/cuenta', texto: 'Mi cuenta' }] };
+  }
+  return { principales: PRINCIPALES, secundarias: SECUNDARIAS.filter((i) => !i.soloDireccion || esDireccion(usuario)) };
+}
 
 function activa(ruta, href) {
   if (href === '/') return ruta === '/';
@@ -61,18 +79,23 @@ export function pagina({
   acciones = null,
   anchoCompleto = false,
 }) {
+  const { principales, secundarias } = menuDe(usuario);
   const cuerpo = html`<!doctype html>
 <html lang="es-AR">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  ${esEnsayo() ? html`<meta name="robots" content="noindex, nofollow">` : ''}
   <title>${titulo ? `${titulo} · FUTSALA` : 'FUTSALA Reuniones 2027'}</title>
   <link rel="stylesheet" href="/estilos.css">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 <body>
   <a class="salto" href="#principal">Ir al contenido</a>
+  ${esEnsayo()
+    ? html`<p class="cinta-ensayo"><strong>Sitio de ensayo.</strong> Los datos son ficticios. No cargues datos reales: cualquiera puede entrar. <a href="/sesion">Cambiar de rol</a></p>`
+    : ''}
   <header class="encabezado">
     <a class="encabezado__marca" href="/">${MARCA}</a>
     <div class="encabezado__ciclo">Temporada 2027</div>
@@ -81,7 +104,7 @@ export function pagina({
         ? html`
             <span class="usuario">
               <a class="usuario__nombre" href="/cuenta" title="Mi cuenta">${usuario.nombre}</a>
-              ${etiquetaRol(usuario.rol)}
+              ${etiquetaRol(perfilDe(usuario))}
               ${usuario.activo !== 1 ? html`<span class="chip chip--alerta">inactivo</span>` : ''}
             </span>
             <form method="post" action="/sesion/salir" class="en-linea">
@@ -95,7 +118,7 @@ export function pagina({
   <div class="disposicion">
     <nav class="lateral" aria-label="Secciones">
       <ul class="lateral__lista">
-        ${PRINCIPALES.map(
+        ${principales.map(
           (item) => html`
             <li>
               <a class="lateral__enlace${activa(ruta, item.href) ? crudo(' es-activa') : ''}" href="${item.href}">
@@ -106,7 +129,7 @@ export function pagina({
       </ul>
       <p class="lateral__titulo">Más</p>
       <ul class="lateral__lista lateral__lista--secundaria">
-        ${SECUNDARIAS.map(
+        ${secundarias.map(
           (item) => html`
             <li>
               <a class="lateral__enlace${activa(ruta, item.href) ? crudo(' es-activa') : ''}" href="${item.href}">
@@ -117,7 +140,7 @@ export function pagina({
       </ul>
       <p class="lateral__nota">
         Uso interno. Se entra con enlace de un solo uso.
-        <a href="/acerca">Qué funciona y qué falta</a>
+        ${soloCalendario(usuario) ? '' : html`<a href="/acerca">Qué funciona y qué falta</a>`}
       </p>
     </nav>
 
@@ -144,7 +167,7 @@ export function pagina({
   </div>
 
   <nav class="barra-inferior" aria-label="Secciones principales">
-    ${PRINCIPALES.map(
+    ${principales.map(
       (item) => html`
         <a class="barra-inferior__enlace${activa(ruta, item.href) ? crudo(' es-activa') : ''}" href="${item.href}">
           <span aria-hidden="true">${item.icono}</span>

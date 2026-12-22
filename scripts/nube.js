@@ -8,17 +8,20 @@
 //                                          enlace de acceso de un solo uso, generado
 //                                          en la base de la nube (npm run acceso usa
 //                                          la de esta computadora)
+//   node scripts/nube.js calendario <url> <correo> <respaldo.json>
+//                                          lleva el calendario de un respaldo (el de
+//                                          ensayo) a una base con el calendario vacío
 //
 // Agregá --dev para hablarle a `npx wrangler dev` (usa la clave de .dev.vars).
 // La clave FUTSALA_MUDANZA sale de .env (o de .dev.vars) y nunca se muestra.
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const raiz = join(dirname(fileURLToPath(import.meta.url)), '..');
 const argumentos = process.argv.slice(2);
 const dev = argumentos.includes('--dev');
-const [orden, direccion, correo] = argumentos.filter((a) => !a.startsWith('--'));
+const [orden, direccion, correo, archivoOrigen] = argumentos.filter((a) => !a.startsWith('--'));
 
 const archivoClave = join(raiz, dev ? '.dev.vars' : '.env');
 if (existsSync(archivoClave)) process.loadEnvFile(archivoClave);
@@ -29,10 +32,16 @@ function salir(mensaje) {
   process.exit(1);
 }
 
-if (!['subir', 'respaldo', 'enlace'].includes(orden) || !direccion || (orden === 'enlace' && !correo)) {
+if (
+  !['subir', 'respaldo', 'enlace', 'calendario'].includes(orden) ||
+  !direccion ||
+  (orden === 'enlace' && !correo) ||
+  (orden === 'calendario' && !archivoOrigen)
+) {
   salir(
     'Uso: node scripts/nube.js subir|respaldo <https://dominio> [--dev]\n' +
-      '        node scripts/nube.js enlace <https://dominio> <correo>',
+      '        node scripts/nube.js enlace <https://dominio> <correo>\n' +
+      '        node scripts/nube.js calendario <https://dominio> <correo> <respaldo.json>',
   );
 }
 if (!clave) salir(`Falta FUTSALA_MUDANZA en ${dev ? '.dev.vars' : '.env'}.`);
@@ -99,4 +108,20 @@ if (orden === 'enlace') {
 
   ${r.enlace}
 `);
+}
+
+if (orden === 'calendario') {
+  const { formato, tablas } = JSON.parse(readFileSync(archivoOrigen, 'utf8'));
+  if (formato !== 'futsala-1') salir('Ese archivo no es un respaldo.');
+  // Del respaldo sale solo el calendario: ni clubes ni personas viajan al destino.
+  const { competencia, evento_calendario, evento_unidad } = tablas;
+  const respuesta = await fetch(`${base}/_sistema/calendario`, {
+    method: 'POST',
+    headers: { ...cabeceras, 'content-type': 'application/json' },
+    body: JSON.stringify({ email: correo, tablas: { competencia, evento_calendario, evento_unidad } }),
+  });
+  if (!respuesta.ok) salir(`La nube contestó ${respuesta.status}.`);
+  const r = await respuesta.json();
+  if (!r.ok) salir(r.motivo);
+  console.log(`\n  Trasladadas ${r.fechas} fechas y ${r.competencias} competencias.\n`);
 }
