@@ -141,6 +141,15 @@ export function editar(actor, id, datos) {
   });
 }
 
+/** Las de otra instalación, con su mismo id. Las llama `calendario.trasladar`. */
+export function trasladar(actor, filas) {
+  exigirDireccion(actor, 'administrar las competencias');
+  for (const fila of filas) {
+    insertar(actor, String(fila.id), leer(fila), 'Trasladada desde ensayo');
+    if (fila.activa !== 1) ejecutar('UPDATE competencia SET activa = 0 WHERE id = ?', String(fila.id));
+  }
+}
+
 /** Crea las de la revista que todavía no estén. Las que existan quedan como están. */
 export function cargarDeLaRevista(actor) {
   exigirDireccion(actor, 'administrar las competencias');

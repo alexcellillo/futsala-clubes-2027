@@ -2500,6 +2500,78 @@ seccion('27. La misma aplicación corre en Cloudflare');
   else process.env.FUTSALA_ENSAYO = antes;
 
   ok('Cada uno se publica con su propio nombre', /^name = "futsala-ensayo"$/m.test(ensayo) && /^name = "futsala-reuniones"$/m.test(produccion));
+
+  // De ensayo a producción: viaja solo el calendario.
+  ejecutar("UPDATE usuario SET activo = 1 WHERE id = 'd'");
+  const { exportar: exportarTodo, traerCalendario } = await import('../server/cloudflare/sistema.js');
+  const deEnsayo = uno("SELECT id, version FROM evento_calendario WHERE titulo = 'Media Day'");
+  calendario.cancelar(direccion, deEnsayo.id, { motivo: 'No se hace este año' });
+  calendario.crear(direccion, {
+    unidad: 'afa', titulo: 'LA COPA - Fecha 1', tipo: 'Competencia', competencia_id: 'la-copa', precision: 'dia', desde: '2027-01-30', hasta: '2027-01-31',
+    hora: '10:00', estado: 'Confirmada', sede: 'Sede X', responsable: 'Persona Uno', notas: 'Nota', con_viajes: '1', resp_d: '1',
+  });
+  ejecutar("UPDATE competencia SET activa = 0 WHERE id = 'copa-pro'");
+  const origen = JSON.parse(JSON.stringify(exportarTodo().tablas));
+  const sinIds = (t) =>
+    t.evento_calendario
+      .map((x) => {
+        const { id, creado_en, creado_por_id, version, ...resto } = x;
+        return JSON.stringify({ ...resto, con: t.evento_unidad.filter((u) => u.evento_id === id).map((u) => u.unidad).sort() });
+      })
+      .sort()
+      .join('\n');
+  ok('Con fechas cargadas no traslada nada', traerCalendario({ email: 'd@example.invalid', tablas: origen }).ok === false);
+
+  const otra = new DatabaseSync(':memory:');
+  const motorDestino = {
+    abrir: () => ({
+      exec: (t) => otra.exec(t),
+      prepare: (t) => otra.prepare(t),
+      transaccion(fn) {
+        otra.exec('BEGIN');
+        try {
+          const r = fn();
+          otra.exec('COMMIT');
+          return r;
+        } catch (error) {
+          otra.exec('ROLLBACK');
+          throw error;
+        }
+      },
+      // Queda abierta para poder volver a abrirla con los mismos datos.
+      close: () => {},
+    }),
+    esquema: esquemaTexto,
+  };
+  usarMotorExterno(motorDestino);
+  abrirBase();
+  for (const [id, rol] of [['jefa', 'Direccion'], ['lector', 'Consulta']]) {
+    ejecutar('INSERT INTO usuario (id, email, nombre, rol, activo, creado_en) VALUES (?, ?, ?, ?, 1, ?)', id, `${id}@club.test`, id, rol, ahora());
+  }
+  ok('El traslado exige una Dirección que exista en el destino', !traerCalendario({ email: 'd@example.invalid', tablas: origen }).ok && !traerCalendario({ email: 'lector@club.test', tablas: origen }).ok);
+  const roto = structuredClone(origen);
+  roto.evento_calendario.at(-1).unidad = 'inventada';
+  ok('Si una fecha no sirve, no queda ninguna', !traerCalendario({ email: 'jefa@club.test', tablas: roto }).ok && exportarTodo().tablas.evento_calendario.length === 0 && exportarTodo().tablas.competencia.length === 0);
+  const traido = traerCalendario({ email: 'jefa@club.test', tablas: origen });
+  const destinoFinal = exportarTodo().tablas;
+  ok('Traslada las 18 fechas y las 10 competencias', traido.ok && traido.fechas === 18 && traido.competencias === 10);
+  ok('Llegan iguales, con cancelaciones y unidades involucradas', sinIds(destinoFinal) === sinIds(origen));
+  ok('Una competencia en desuso sigue en desuso', uno("SELECT activa FROM competencia WHERE id = 'copa-pro'").activa === 0);
+  ok('No viajan las personas ficticias', destinoFinal.usuario.length === 2 && destinoFinal.evento_responsable.length === 0 && destinoFinal.evento_calendario.every((x) => x.creado_por_id === 'jefa'));
+
+  // Una base anterior al calendario, como la de producción: le faltan las tablas enteras.
+  for (const tabla of ['evento_responsable', 'evento_unidad', 'evento_calendario', 'unidad_responsable', 'competencia']) {
+    otra.exec(`DROP TABLE ${tabla}`);
+  }
+  otra.exec('ALTER TABLE usuario DROP COLUMN alcance');
+  usarMotorExterno(motorDestino);
+  acepta('Una base anterior al calendario se actualiza sola', () => abrirBase());
+  ok(
+    'Queda con el calendario vacío y sus usuarios intactos',
+    exportarTodo().tablas.evento_calendario.length === 0 &&
+      exportarTodo().tablas.usuario.length === 2 &&
+      uno("SELECT alcance FROM usuario WHERE id = 'jefa'").alcance === 'completo',
+  );
 }
 
 // --- Cierre -----------------------------------------------------------------
