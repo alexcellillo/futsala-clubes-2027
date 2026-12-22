@@ -405,6 +405,40 @@ export function cargarRevista(actor) {
 }
 
 /**
+ * Trae el calendario de otra instalación (de ensayo a producción): competencias, fechas y
+ * unidades involucradas. Solo con el calendario vacío, así no pisa nada. Las personas a
+ * cargo no se traen, porque en ensayo son ficticias. Todo queda a nombre de `actor`.
+ */
+export function trasladar(actor, tablas) {
+  exigirDireccion(actor, 'trasladar el calendario');
+  const { competencia = [], evento_calendario: eventos = [], evento_unidad: involucradas = [] } = tablas || {};
+  if (eventos.length === 0) throw new ErrorNegocio('No hay fechas para trasladar.');
+  return enTransaccion(() => {
+    if (hayFechas() || competencias.todas().length > 0) {
+      throw new ErrorNegocio('El calendario ya tiene fechas o competencias. No se trasladó nada.');
+    }
+    competencias.trasladar(actor, competencia);
+    for (const e of eventos) {
+      const datos = {
+        ...e,
+        // Una cancelada se lee como estimativa y abajo recupera su estado y su motivo.
+        estado: e.estado === 'Cancelada' ? 'Estimativa' : e.estado,
+        competencia_id: null,
+        mes_desde: e.desde.slice(0, 7),
+        mes_hasta: e.hasta.slice(0, 7),
+      };
+      for (const { evento_id: id, unidad } of involucradas) if (id === e.id) datos[`con_${unidad}`] = '1';
+      const leido = leer(datos);
+      // Va directo: la competencia puede estar en desuso y la fecha igual la conserva.
+      leido.campos.competencia_id = e.competencia_id;
+      if (e.estado === 'Cancelada') Object.assign(leido.campos, { estado: 'Cancelada', motivo_cancelacion: e.motivo_cancelacion });
+      insertar(actor, leido, 'Trasladada desde ensayo');
+    }
+    return { competencias: competencia.length, fechas: eventos.length };
+  });
+}
+
+/**
  * Crea las competencias de la revista y le pone la suya a cada fecha ya cargada que no
  * tenga, si el nombre empieza igual y es de la misma unidad. No cambia ningún otro dato.
  */

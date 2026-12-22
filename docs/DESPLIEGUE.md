@@ -51,6 +51,16 @@ npm run ensayo enlace        # solo si hiciera falta: enlace para entrar como Di
    respaldo` de nuevo. El respaldo arma la copia con el esquema de esa carpeta: si la base
    publicada tiene tablas nuevas y la carpeta no, falla todos los días.
 
+**Pasar el calendario de ensayo a producción** (una sola vez, con el de producción vacío):
+
+```
+node --env-file=.env.ensayo scripts/nube.js respaldo https://ensayo.futsalagestion.com.ar
+node scripts/nube.js calendario https://futsalagestion.com.ar <correo de Dirección> <respaldo.json>
+```
+
+Viajan las competencias y las fechas, a nombre de esa persona. No viajan clubes, usuarios ni
+responsables asignados: en ensayo son ficticios.
+
 Para volver al código anterior: `npx wrangler@4 rollback <versión> --env=""`. Vuelve el
 código, no los datos; las columnas y tablas nuevas quedan, y el código anterior las ignora.
 **Ojo:** el código anterior al calendario tampoco conoce el acceso "Solo calendario", así que
