@@ -779,6 +779,7 @@ input[type="radio"] { width: auto; }
 .puerta__logo img { height: 3.75rem; width: auto; }
 /* El logo de Futsala es blanco: va siempre sobre el azul de la barra. */
 .puerta__logo--futsala { background: var(--barra); }
-.puerta__provisorio { font-family: var(--fuente-titulo); font-size: 1.4rem; font-weight: 700; }
+/* El de BAFI trae su propio fondo celeste: el recuadro lo continúa. */
+.puerta__logo--bafi { background: #0190ba; }
 .cambios { margin: 0; padding-left: 1.1rem; display: grid; gap: .5rem; }
 .cambios .texto-largo { overflow-wrap: anywhere; }

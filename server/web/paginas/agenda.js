@@ -12,10 +12,10 @@ import {
   diasEntre,
 } from '../../lib/fechas.js';
 
-/** Las dos agendas. Mientras no haya un archivo con el logo de BAFI, va su nombre. */
+/** Las dos agendas, cada una con su logo. */
 const AGENDAS = [
   { id: 'futsala', nombre: 'Futsala', logo: html`<img src="/marca.webp" alt="" width="2000" height="1767">` },
-  { id: 'bafi', nombre: 'BAFI', logo: html`<span class="puerta__provisorio">BAFI</span>` },
+  { id: 'bafi', nombre: 'BAFI', logo: html`<img src="/bafi.webp" alt="" width="225" height="245">` },
 ];
 
 function puertas(porSemana, elegida = null) {
