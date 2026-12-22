@@ -2679,6 +2679,185 @@ seccion('27. La misma aplicación corre en Cloudflare');
   ok('El servidor entrega las letras con su tipo', /'\.woff2': 'font\/woff2'/.test(servidor));
 }
 
+// --- Agenda de BAFI, liga de cada club e historial ---------------------------
+
+{
+  // La sección anterior cierra su base: esta arma la suya, con el esquema de hoy.
+  const { DatabaseSync } = await import('node:sqlite');
+  const { usarMotorExterno } = await import('../server/db.js');
+  const bafi = await import('../server/dominio/bafi.js');
+  const ligas = await import('../server/dominio/ligas.js');
+  const auth = await import('../server/auth.js');
+  const { atender } = await import('../server/aplicacion.js');
+  const { cambiosDe } = await import('../server/web/cambios.js');
+  const { tituloDeEvento } = await import('../server/web/paginas/club.js');
+  const { readFileSync } = await import('node:fs');
+  const esquemaDeHoy = readFileSync(new URL('../server/esquema.sql', import.meta.url), 'utf8');
+
+  seccion('Agenda de BAFI, liga de cada club e historial');
+
+  // Primero, una base como la de producción: sin las tablas nuevas y con un club cargado.
+  const memoria = new DatabaseSync(':memory:');
+  memoria.exec('PRAGMA foreign_keys = ON');
+  const esquemaPrevio = esquemaDeHoy.replaceAll('\r\n', '\n').split('-- Agenda de BAFI. Va en su propia tabla')[0];
+  memoria.exec(esquemaPrevio);
+  const alta = memoria.prepare('INSERT INTO usuario (id, email, nombre, rol, alcance, activo, creado_en) VALUES (?, ?, ?, ?, ?, 1, ?)');
+  for (const [id, rol, alcance] of [
+    ['dire', 'Direccion', 'completo'],
+    ['ayu', 'Ayudante', 'completo'],
+    ['mira', 'Consulta', 'completo'],
+    ['cal', 'Consulta', 'calendario'],
+  ]) alta.run(id, `${id}@example.invalid`, `Persona ${id}`, rol, alcance, ahora());
+  let nivel = 0;
+  usarMotorExterno({
+    abrir: () => ({
+      exec: (t) => memoria.exec(t),
+      prepare: (t) => memoria.prepare(t),
+      transaccion(fn) {
+        if (nivel > 0) return fn();
+        nivel += 1;
+        memoria.exec('BEGIN');
+        try {
+          const r = fn();
+          memoria.exec('COMMIT');
+          return r;
+        } catch (error) {
+          memoria.exec('ROLLBACK');
+          throw error;
+        } finally {
+          nivel -= 1;
+        }
+      },
+      close: () => memoria.close(),
+    }),
+    esquema: esquemaDeHoy,
+  });
+  acepta('Una base sin BAFI se actualiza sola', () => abrirBase());
+  ok(
+    'Se agregan las dos tablas y siguen los usuarios',
+    uno("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('reunion_bafi', 'club_liga')").n === 2 &&
+      uno('SELECT count(*) AS n FROM usuario').n === 4,
+  );
+  ok('El respaldo incluye las tablas nuevas', ['reunion_bafi', 'club_liga'].every((t) => exportar.TABLAS.includes(t)));
+
+  const persona = (id) => uno('SELECT * FROM usuario WHERE id = ?', id);
+  const [dire, ayu, mira, cal] = ['dire', 'ayu', 'mira', 'cal'].map(persona);
+  ejecutar(
+    `INSERT INTO parametros (id, anio_cierre, anio_objetivo, inicio_reconfirmacion, fin_reconfirmacion, zona_horaria, avisos_internos, avisos_externos)
+     VALUES ('CICLO-2027', 2026, 2027, '2027-01-01', '2027-02-28', 'America/Argentina/Buenos_Aires', 0, 0)`,
+  );
+  const club = clubes.crear(dire, { nombre: 'Club de las dos ligas', prioridad: '3' });
+  const plan = planes.crear(dire, club.id, {});
+  const deFutsala = reuniones.crear(dire, plan.id, { fecha: hoy(), hora: '09:00', director1_id: 'dire', acta_responsable_id: 'ayu' });
+  reuniones.programar(dire, deFutsala.id);
+  const acta = { delegados_presentes: 'Delegado', acta: 'Primera versión', devolucion_club: 'Bien', proximo_paso: 'Llamar' };
+  reuniones.guardarActa(ayu, deFutsala.id, acta);
+  reuniones.guardarActa(dire, deFutsala.id, { ...acta, acta: 'Segunda versión' });
+  reuniones.marcarRealizada(dire, deFutsala.id);
+  reuniones.enviarActaARevision(ayu, deFutsala.id);
+  reuniones.aprobarActa(dire, deFutsala.id);
+
+  const fotoDeFutsala = () =>
+    JSON.stringify([
+      consultas.indicadores(),
+      reuniones.agenda(),
+      reconfirmaciones.actaAReconfirmar(plan.id),
+      consultas.proximoPaso(planes.obtener(plan.id)),
+    ]);
+  const antes = fotoDeFutsala();
+
+  const datos = { club_id: club.id, fecha: sumarDias(hoy(), 1), hora: '18:00', director1_id: 'ayu', acta_responsable_id: 'ayu' };
+  rechaza('Consulta no agenda en BAFI', () => bafi.crear(mira, datos), 'no podés');
+  rechaza('Sin club no se agenda', () => bafi.crear(dire, { ...datos, club_id: '' }), 'club');
+  rechaza('Sin quién la tiene, tampoco', () => bafi.crear(dire, { ...datos, director1_id: '' }), 'quién tiene');
+  rechaza('En el club hace falta la dirección', () => bafi.crear(dire, { ...datos, modalidad: 'En el club' }), 'dirección');
+  const deBafi = acepta('Un ayudante agenda y tiene una reunión de BAFI', () => bafi.crear(ayu, datos));
+  ok('Queda programada', deBafi.estado === 'Programada');
+  rechaza('Sin acta no se marca realizada', () => bafi.marcarRealizada(ayu, deBafi.id), 'participaron');
+  bafi.guardarActa(ayu, deBafi.id, { delegados_presentes: 'Delegada', acta: 'Quieren competir' });
+  acepta('Cualquiera de los dos equipos la edita', () =>
+    bafi.guardarActa(dire, deBafi.id, { delegados_presentes: 'Delegada', acta: 'Quieren competir en AFA' }));
+  rechaza('Dos personas a la vez no se pisan', () => bafi.guardarActa(ayu, deBafi.id, { acta: 'otra', version: 1 }));
+  acepta('Con acta se marca realizada', () => bafi.marcarRealizada(ayu, deBafi.id));
+  rechaza('Realizada, no puede quedar sin acta', () => bafi.guardarActa(ayu, deBafi.id, { delegados_presentes: 'Delegada' }), 'acta');
+  rechaza('Ni se cancela', () => bafi.cancelar(dire, deBafi.id, { motivo: 'Un motivo bien largo' }), 'ya se hizo');
+  rechaza('La base no deja borrarla', () => ejecutar('DELETE FROM reunion_bafi WHERE id = ?', deBafi.id), 'no se borran');
+
+  const otra = bafi.crear(dire, { ...datos, fecha: sumarDias(hoy(), 2), director1_id: 'dire' });
+  rechaza('Cancelar pide motivo', () => bafi.cancelar(ayu, otra.id, {}), 'motivo');
+  bafi.cancelar(ayu, otra.id, { motivo: 'El club pidió otro día' });
+  rechaza('Una cancelada no se edita', () => bafi.guardarActa(ayu, otra.id, { acta: 'x' }), 'cancelada');
+
+  ok('Nada de BAFI cambia la agenda, los indicadores ni la reconfirmación de Futsala', fotoDeFutsala() === antes);
+  const cruce = bafi.crear(dire, { ...datos, fecha: hoy(), hora: '09:15', director1_id: 'dire' });
+  ok(
+    'Avisa si la misma persona está en las dos agendas a la vez',
+    reuniones.superposiciones({ ...cruce, exceptoId: cruce.id }).some((o) => o.id === deFutsala.id && o.agenda === 'liga') &&
+      reuniones.superposiciones({ ...deFutsala, exceptoId: deFutsala.id }).some((o) => o.id === cruce.id && o.agenda === 'bafi'),
+  );
+
+  // Liga de cada club.
+  rechaza('Consulta no anota ofertas', () => ligas.guardarOfrecidas(mira, 'bafi', deBafi.id, { liga_liga: '1' }), 'no podés');
+  ligas.guardarOfrecidas(ayu, 'bafi', deBafi.id, { liga_liga: '1', liga_afa: '1' });
+  ligas.guardarOfrecidas(dire, 'liga', deFutsala.id, { liga_bafi: '1' });
+  ok('En una reunión de BAFI se puede ofrecer Futsala e Ingreso AFA', ligas.ofrecidasEn('bafi', deBafi.id).sort().join() === 'afa,liga');
+  ok('Y en una de Futsala, con el acta ya aprobada, BAFI', ligas.ofrecidasEn('liga', deFutsala.id).join() === 'bafi');
+  ok('Guardar lo mismo no repite nada', ligas.guardarOfrecidas(ayu, 'bafi', deBafi.id, { liga_liga: '1', liga_afa: '1' }) === 0);
+  ok('El club figura sin liga definida', ligas.panorama().sinDefinir.map((c) => c.club_id).join() === club.id);
+  ligas.guardarOfrecidas(dire, 'bafi', deBafi.id, { liga_liga: '1' });
+  ok('Una oferta desmarcada se anula y no se borra', uno("SELECT count(*) AS n FROM club_liga WHERE liga = 'afa' AND anulado_por_id = 'dire'").n === 1);
+  ligas.decidir(ayu, club.id, { liga_bafi: '1' });
+  ok('Definida la liga, sale de los pendientes', ligas.panorama().sinDefinir.length === 0 && ligas.panorama().definidos.length === 1);
+  rechaza('La base no deja borrar una liga', () => ejecutar('DELETE FROM club_liga'), 'no se borra');
+  ok('Las ligas tampoco cambian lo de Futsala', fotoDeFutsala() === antes);
+
+  // Historial: quién y qué.
+  const historia = consultas.historialDeClub(club.id, 200);
+  const titulos = historia.map(tituloDeEvento);
+  ok('La ficha dice que BAFI le ofreció Futsala', titulos.includes('BAFI · Se le ofreció Futsala'));
+  ok('Y junta las reuniones de las dos ligas', titulos.includes('BAFI · Reunión realizada') && titulos.includes('Futsala · Reunión marcada como realizada'));
+  const cambiosDeActa = (tipo, quien) =>
+    historia.filter((h) => h.tipo === tipo && h.actor_id === quien).flatMap((h) => cambiosDe(h)).find((c) => c.campo === 'Acta');
+  ok('El acta de BAFI guarda qué decía antes y quién la cambió', cambiosDeActa('bafi.acta', 'dire')?.antes === 'Quieren competir');
+  const deActa = cambiosDeActa('acta.guardada', 'dire');
+  ok('La de Futsala también', deActa?.antes === 'Primera versión' && deActa?.despues === 'Segunda versión');
+  ok(
+    'El historial general se filtra por persona y nombra al club',
+    consultas.historialGeneral({ persona: 'ayu' }).every((h) => h.actor_id === 'ayu') &&
+      consultas.contarHistorial({ persona: 'ayu' }) === consultas.historialGeneral({ persona: 'ayu', limite: 999 }).length &&
+      consultas.historialGeneral({ tipo: 'bafi.creada' }).every((h) => h.club_id === club.id),
+  );
+
+  // Las pantallas, con cada tipo de usuario.
+  const abrir = (usuario, ruta) =>
+    atender({
+      req: {
+        method: 'GET',
+        headers: { host: 'localhost', cookie: usuario ? auth.cookieSesion(usuario.id).split(';')[0] : '' },
+        socket: { remoteAddress: '127.0.0.1' },
+      },
+      url: new URL(`http://localhost${ruta}`),
+      leerCuerpo: async () => '',
+    });
+  const pantallas = [
+    '/agenda', '/agenda?liga=bafi', '/agenda?liga=futsala', '/ligas', '/historial', `/clubes/${club.id}`,
+    `/bafi/reuniones/${deBafi.id}`, `/bafi/reuniones/${otra.id}`, `/reuniones/${deFutsala.id}`,
+  ];
+  for (const usuario of [dire, ayu, mira]) {
+    const estados = [];
+    for (const ruta of pantallas) estados.push((await abrir(usuario, ruta)).estado);
+    ok(`${usuario.rol} abre todas las pantallas de las dos ligas`, estados.every((e) => e === 200), estados.join());
+  }
+  const cerradas = [];
+  for (const ruta of [...pantallas, '/bafi/reuniones/nueva']) cerradas.push((await abrir(cal, ruta)).estado, (await abrir(null, ruta)).estado);
+  ok('Quien solo ve el calendario, o no entró, no abre ninguna', cerradas.every((e) => e === 403 || e === 303), cerradas.join());
+  ok('Consulta no ve el alta de BAFI', (await abrir(mira, '/bafi/reuniones/nueva')).estado === 403);
+  const entrada = String((await abrir(dire, '/agenda')).cuerpo);
+  ok('La agenda abre con las dos entradas', entrada.includes('/agenda?liga=futsala') && entrada.includes('/agenda?liga=bafi'));
+  const conFiltro = String((await abrir(dire, '/agenda?rango=hoy')).cuerpo);
+  ok('Un enlace guardado con filtros sigue abriendo la de Futsala', conFiltro.includes('Agenda de Futsala'));
+}
+
 // --- Cierre -----------------------------------------------------------------
 
 cerrarBase();

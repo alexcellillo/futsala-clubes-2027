@@ -270,11 +270,20 @@ export function aprobar(actor, id, datos) {
 
 export function rechazar(actor, id) {
   const solicitud = solicitudParaResolver(actor, id);
-  ejecutar(
-    `UPDATE solicitud_acceso SET estado = 'rechazada', resuelta_en = ?, resuelta_por_id = ? WHERE id = ?`,
-    ahora(),
-    actor.id,
-    solicitud.id,
-  );
-  return solicitud;
+  return enTransaccion(() => {
+    ejecutar(
+      `UPDATE solicitud_acceso SET estado = 'rechazada', resuelta_en = ?, resuelta_por_id = ? WHERE id = ?`,
+      ahora(),
+      actor.id,
+      solicitud.id,
+    );
+    registrar({
+      actor,
+      tipo: 'solicitud.rechazada',
+      entidad: 'solicitud_acceso',
+      entidadId: solicitud.id,
+      datosPosteriores: { nombre: solicitud.nombre, email: solicitud.email },
+    });
+    return solicitud;
+  });
 }

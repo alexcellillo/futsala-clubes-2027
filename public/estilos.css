@@ -765,3 +765,20 @@ input[type="radio"] { width: auto; }
 @media (max-width: 899px) {
   .item__meta, .menor, .tarjeta__subtitulo, .campo__etiqueta { font-size: .875rem; }
 }
+
+/* Agenda: una entrada por liga, con su logo. */
+.puertas { display: grid; grid-template-columns: repeat(2, minmax(0, 16rem)); gap: .75rem; margin-bottom: 1rem; }
+.puerta {
+  display: grid; justify-items: center; gap: .35rem; padding: 1rem .75rem; text-align: center;
+  background: var(--superficie); color: var(--tinta); text-decoration: none;
+  border: 1px solid var(--borde-campo); border-radius: var(--radio);
+}
+.puerta:hover { border-color: var(--acento); }
+.puerta--activa { border-color: var(--acento); box-shadow: inset 0 0 0 2px var(--acento); }
+.puerta__logo { display: grid; place-items: center; height: 4.5rem; min-width: 6.5rem; border-radius: var(--radio); }
+.puerta__logo img { height: 3.75rem; width: auto; }
+/* El logo de Futsala es blanco: va siempre sobre el azul de la barra. */
+.puerta__logo--futsala { background: var(--barra); }
+.puerta__provisorio { font-family: var(--fuente-titulo); font-size: 1.4rem; font-weight: 700; }
+.cambios { margin: 0; padding-left: 1.1rem; display: grid; gap: .5rem; }
+.cambios .texto-largo { overflow-wrap: anywhere; }

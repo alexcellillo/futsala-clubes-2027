@@ -20,6 +20,8 @@ import * as consultas from '../dominio/consultas.js';
 import * as exportar from '../dominio/exportar.js';
 import * as calendario from '../dominio/calendario.js';
 import * as competencias from '../dominio/competencias.js';
+import * as bafi from '../dominio/bafi.js';
+import * as ligas from '../dominio/ligas.js';
 import { IDS_UNIDADES, nombreUnidad } from '../lib/unidades.js';
 
 import * as paginaInicio from './paginas/inicio.js';
@@ -28,6 +30,8 @@ import * as paginaClub from './paginas/club.js';
 import * as paginaAgenda from './paginas/agenda.js';
 import * as paginaCalendario from './paginas/calendario.js';
 import * as paginaReunion from './paginas/reunion.js';
+import * as paginaBafi from './paginas/bafi.js';
+import * as paginaLigas from './paginas/ligas.js';
 import * as paginaCompromisos from './paginas/compromisos.js';
 import * as paginaReconfirmacion from './paginas/reconfirmacion.js';
 import * as paginaAdmin from './paginas/admin.js';
@@ -64,6 +68,7 @@ export const rutas = [
   ['POST', '/clubes/:id', editarClub],
   ['POST', '/clubes/:id/contacto', editarContactoClub],
   ['POST', '/clubes/:id/plan', crearPlan],
+  ['POST', '/clubes/:id/liga', decidirLiga],
 
   ['POST', '/planes/:id/cerrar', accionPlan(planes.cerrar)],
   ['POST', '/planes/:id/archivar', accionPlan(planes.archivar)],
@@ -84,6 +89,15 @@ export const rutas = [
   ['POST', '/calendario/eventos/:id/reactivar', accionEvento(calendario.reactivar, 'Reactivamos la fecha como estimativa')],
 
   ['GET', '/agenda', verAgenda],
+  ['GET', '/ligas', verLigas],
+  ['GET', '/bafi/reuniones/nueva', verNuevaDeBafi],
+  ['POST', '/bafi/reuniones', crearDeBafi],
+  ['GET', '/bafi/reuniones/:id', verReunionDeBafi],
+  ['POST', '/bafi/reuniones/:id/agenda', accionDeBafi(bafi.editarAgenda, 'Guardamos la agenda.')],
+  ['POST', '/bafi/reuniones/:id/acta', accionDeBafi(bafi.guardarActa, 'Guardamos el acta.', '#acta')],
+  ['POST', '/bafi/reuniones/:id/realizada', accionDeBafi(bafi.marcarRealizada, 'Marcamos la reunión como realizada.')],
+  ['POST', '/bafi/reuniones/:id/cancelar', accionDeBafi(bafi.cancelar, 'Cancelamos la reunión. Queda registrada con su motivo.')],
+  ['POST', '/bafi/reuniones/:id/ligas', guardarOfrecidas('bafi', '/bafi/reuniones')],
   ['GET', '/disponibilidad', verDisponibilidad],
   ['POST', '/disponibilidad/franjas', agregarFranja],
   ['POST', '/disponibilidad/franjas/:id/quitar', quitarFranja],
@@ -101,6 +115,7 @@ export const rutas = [
   ['POST', '/reuniones/:id/acta/aprobar', accionReunion(reuniones.aprobarActa)],
   ['POST', '/reuniones/:id/acta/reabrir', accionReunion(reuniones.reabrirActa)],
   ['POST', '/reuniones/:id/compromisos', crearCompromiso],
+  ['POST', '/reuniones/:id/ligas', guardarOfrecidas('liga', '/reuniones')],
 
   ['GET', '/compromisos', verCompromisos],
   ['POST', '/compromisos/:id', accionCompromiso(compromisos.editar)],
@@ -450,6 +465,7 @@ function verClub(ctx) {
       datos: {
         ...datos,
         ...listasDeUsuarios(),
+        personas: nombresDelHistorial(),
         similares: clubes.similares(datos.club.nombre, datos.club.id),
         aniosAgenda: aniosParaAgendar(),
         ventana: reconfirmaciones.ventana(),
@@ -634,6 +650,7 @@ function verReunion(ctx) {
         plan: planes.obtener(reunion.plan_id),
         esDireccion,
         superposiciones: reuniones.superposiciones({ ...reunion, exceptoId: reunion.id }),
+        ofrecidas: ligas.ofrecidasEn('liga', reunion.id),
         ...listasDeUsuarios(),
       },
     }),
@@ -701,8 +718,35 @@ function rangoRapido(nombre) {
 
 const VISTAS_AGENDA = ['dia', 'semana', 'persona', 'club'];
 
+/** Cuántas reuniones no canceladas tiene cada agenda en la semana en curso. */
+function reunionesDeLaSemana() {
+  const semana = rangoRapido('semana');
+  const vivas = (lista) => lista.filter((m) => m.estado !== 'Cancelada').length;
+  return { futsala: vivas(reuniones.agenda(semana)), bafi: vivas(bafi.agenda(semana)) };
+}
+
+function verEntradaDeAgenda(ctx) {
+  const proximas = [...reuniones.agenda({ desde: hoy() }), ...bafi.agenda({ desde: hoy() })]
+    .filter((m) => m.estado === 'Programada')
+    .sort((a, b) => a.inicio.localeCompare(b.inicio))
+    .slice(0, 10);
+  return {
+    html: paginaAgenda.entrada({
+      ...ctx,
+      datos: { proximas, porSemana: reunionesDeLaSemana(), hoy: hoy(), ahora: ahoraLocal() },
+    }),
+  };
+}
+
+/**
+ * Sin nada en la dirección se eligen los logos. Con filtros y sin liga es Futsala, para que
+ * sigan sirviendo los enlaces guardados de antes de que hubiera dos agendas.
+ */
 function verAgenda(ctx) {
   soloLectura(ctx);
+  if (ctx.query.size === 0) return verEntradaDeAgenda(ctx);
+  const liga = ctx.query.get('liga') === 'bafi' ? 'bafi' : 'futsala';
+  const agenda = liga === 'bafi' ? bafi : reuniones;
   const rango = ctx.query.get('rango') || '';
   const porRango = rangoRapido(rango);
   // Un rango rápido manda sobre las fechas sueltas: es lo último que tocó quien mira.
@@ -714,7 +758,7 @@ function verAgenda(ctx) {
   const modalidad = ctx.query.get('modalidad') || '';
   const pendientesDeActa = ctx.query.get('pendientes') === '1';
   const vista = VISTAS_AGENDA.includes(ctx.query.get('vista')) ? ctx.query.get('vista') : 'dia';
-  const lista = reuniones.agenda({ desde, hasta, estado, persona, clubId, modalidad, pendientesDeActa });
+  const lista = agenda.agenda({ desde, hasta, estado, persona, clubId, modalidad, pendientesDeActa });
 
   // Avisos de superposición: pares de reuniones no canceladas que se cruzan y
   // comparten alguna persona. Es un aviso, no una validación que bloquee.
@@ -747,13 +791,107 @@ function verAgenda(ctx) {
         rango,
         vista,
         cruces,
-        clubesConReuniones: reuniones.clubesConReuniones(),
+        clubesConReuniones: agenda.clubesConReuniones(),
+        liga,
+        porSemana: reunionesDeLaSemana(),
         hoy: hoy(),
         ahora: ahoraLocal(),
         ...listasDeUsuarios(),
       },
     }),
   };
+}
+
+// --- BAFI y liga de cada club ------------------------------------------------
+
+function alertasDeBafi(reunion) {
+  return [
+    disponibilidad.avisoDeAgenda(reunion),
+    reuniones.superposiciones({ ...reunion, exceptoId: reunion.id }).length > 0
+      ? 'Se superpone con otra reunión que comparte personas.'
+      : null,
+  ].filter(Boolean);
+}
+
+function verNuevaDeBafi(ctx) {
+  soloLectura(ctx);
+  auth.exigirEscritura(ctx.usuario, 'agendar reuniones');
+  return {
+    html: paginaBafi.nueva({
+      ...ctx,
+      datos: {
+        clubId: ctx.query.get('club') || '',
+        clubes: todos('SELECT id, nombre FROM club WHERE activo = 1 ORDER BY nombre'),
+        esDireccion: auth.esDireccion(ctx.usuario),
+        aniosAgenda: aniosParaAgendar(),
+        ...listasDeUsuarios(),
+      },
+    }),
+  };
+}
+
+function crearDeBafi(ctx) {
+  const reunion = bafi.crear(ctx.usuario, ctx.cuerpo);
+  return respuestaDeBafi(reunion, 'La reunión de BAFI quedó programada.');
+}
+
+function respuestaDeBafi(reunion, texto, ancla = '') {
+  const alertas = reunion.estado === 'Programada' ? alertasDeBafi(reunion) : [];
+  return {
+    redirect: `/bafi/reuniones/${reunion.id}${ancla}`,
+    aviso: {
+      tono: alertas.length > 0 ? 'aviso' : 'exito',
+      texto,
+      ayuda: alertas.length > 0 ? `${alertas.join(' · ')} Se guardó igual.` : null,
+    },
+  };
+}
+
+function accionDeBafi(operacion, texto, ancla = '') {
+  return (ctx) => respuestaDeBafi(operacion(ctx.usuario, ctx.params.id, ctx.cuerpo), texto, ancla);
+}
+
+function verReunionDeBafi(ctx) {
+  soloLectura(ctx);
+  const reunion = bafi.conContexto(ctx.params.id);
+  if (!reunion) throw new ErrorNoEncontrado('Esa reunión de BAFI no existe.');
+  return {
+    html: paginaBafi.reunion({
+      ...ctx,
+      datos: {
+        reunion,
+        puedeEscribir: auth.puedeEscribir(ctx.usuario),
+        superposiciones:
+          reunion.estado === 'Programada' ? reuniones.superposiciones({ ...reunion, exceptoId: reunion.id }) : [],
+        ofrecidas: ligas.ofrecidasEn('bafi', reunion.id),
+        aniosAgenda: aniosParaAgendar(),
+        ...listasDeUsuarios(),
+      },
+    }),
+  };
+}
+
+function guardarOfrecidas(agenda, base) {
+  return (ctx) => {
+    const cambios = ligas.guardarOfrecidas(ctx.usuario, agenda, ctx.params.id, ctx.cuerpo);
+    return {
+      redirect: `${base}/${ctx.params.id}#ligas`,
+      aviso: { tono: 'exito', texto: cambios > 0 ? 'Quedó anotado en la ficha del club.' : 'No había nada para cambiar.' },
+    };
+  };
+}
+
+function decidirLiga(ctx) {
+  const cambios = ligas.decidir(ctx.usuario, ctx.params.id, ctx.cuerpo);
+  return {
+    redirect: `/clubes/${ctx.params.id}#liga`,
+    aviso: { tono: 'exito', texto: cambios > 0 ? 'Guardamos la liga del club.' : 'No había nada para cambiar.' },
+  };
+}
+
+function verLigas(ctx) {
+  soloLectura(ctx);
+  return { html: paginaLigas.render({ ...ctx, datos: ligas.panorama() }) };
 }
 
 function accionReunion(operacion) {
@@ -918,21 +1056,29 @@ function confirmarResultado(resultado) {
 /** Antes se veían solo los últimos 200, todos juntos: lo anterior quedaba fuera de la pantalla. */
 const EVENTOS_POR_PAGINA = 30;
 
+/** Nombre de cada usuario, para leer el historial y para filtrarlo. */
+function nombresDelHistorial() {
+  return new Map(usuarios.listar().map((u) => [u.id, u.nombre]));
+}
+
 function verHistorial(ctx) {
   soloLectura(ctx);
   const tipo = ctx.query.get('tipo') || '';
-  const total = consultas.contarHistorial({ tipo });
+  const persona = ctx.query.get('persona') || '';
+  const total = consultas.contarHistorial({ tipo, persona });
   const { numero, paginas } = paginaPedida(ctx, total, EVENTOS_POR_PAGINA);
   return {
     html: varias.historial({
       ...ctx,
       datos: {
-        eventos: consultas.historialGeneral({ tipo, limite: EVENTOS_POR_PAGINA, desde: (numero - 1) * EVENTOS_POR_PAGINA }),
+        eventos: consultas.historialGeneral({ tipo, persona, limite: EVENTOS_POR_PAGINA, desde: (numero - 1) * EVENTOS_POR_PAGINA }),
         total,
         numero,
         paginas,
         tipos: consultas.tiposDeEvento(),
         tipo,
+        persona,
+        personas: nombresDelHistorial(),
       },
     }),
   };

@@ -2,6 +2,7 @@ import { html, parrafos } from '../html.js';
 import * as ui from '../ui.js';
 import { pagina } from '../layout.js';
 import { fechaCorta, fechaHoraCorta, ahoraLocal } from '../../lib/fechas.js';
+import { tarjetaOfrecidas } from './ligas.js';
 import { nombreDia } from '../../dominio/disponibilidad.js';
 
 export function render({ usuario, csrf, avisos, datos }) {
@@ -63,7 +64,7 @@ export function render({ usuario, csrf, avisos, datos }) {
               tono: 'aviso',
               titulo: 'Aviso de superposición de agenda (no bloquea)',
               lista: superposiciones.map(
-                (o) => `${o.club_nombre}: ${fechaHoraCorta(o.inicio)} a ${fechaHoraCorta(o.fin)} (${o.estado})`,
+                (o) => `${o.agenda === 'bafi' ? 'BAFI, ' : ''}${o.club_nombre}: ${fechaHoraCorta(o.inicio)} a ${fechaHoraCorta(o.fin)} (${o.estado})`,
               ),
             })
           : ''}
@@ -207,6 +208,13 @@ export function render({ usuario, csrf, avisos, datos }) {
             )
           : ''}
         ${planAbierto ? accionesActa({ csrf, reunion, usuario, puedeEditarActa, esDireccion }) : ''}`,
+    })}
+
+    ${tarjetaOfrecidas({
+      csrf,
+      accion: `/reuniones/${reunion.id}/ligas`,
+      ofrecidas: datos.ofrecidas,
+      puedeEscribir: puedeAgendar && reunion.estado !== 'Cancelada',
     })}
 
     ${ui.tarjeta({
