@@ -33,6 +33,7 @@ import * as paginaReconfirmacion from './paginas/reconfirmacion.js';
 import * as paginaAdmin from './paginas/admin.js';
 import * as paginaImprimir from './paginas/imprimir.js';
 import * as paginaDisponibilidad from './paginas/disponibilidad.js';
+import * as paginaMas from './paginas/mas.js';
 import * as paginaAcerca from './paginas/acerca.js';
 import * as varias from './paginas/varias.js';
 import * as paginaIngreso from './paginas/ingreso.js';
@@ -139,6 +140,7 @@ export const rutas = [
   ['GET', '/exportar/json', descargarJson],
   ['GET', '/exportar/csv/:tabla', descargarCsv],
 
+  ['GET', '/mas', verMas],
   ['GET', '/acerca', verAcerca],
 ];
 
@@ -380,6 +382,9 @@ function baseDe(ctx) {
 
 // --- Clubes ------------------------------------------------------------------
 
+/** Una página se recorre en pocas pantallas de teléfono; con los 245 clubes juntos eran 48. */
+const CLUBES_POR_PAGINA = 20;
+
 function verClubes(ctx) {
   soloLectura(ctx);
   const busqueda = ctx.query.get('q') || '';
@@ -387,12 +392,19 @@ function verClubes(ctx) {
   const prioridad = ctx.query.get('prioridad') || '';
   const avance = ctx.query.get('avance') || '';
   const responsable = ctx.query.get('responsable') || '';
-  const orden = ctx.query.get('orden') || '';
+  const orden = ctx.query.get('orden') || 'pendiente';
+  const lista = clubes.listar({ busqueda, estado, anioObjetivo: CICLO, prioridad, avance, responsable, orden });
+  const paginas = Math.max(1, Math.ceil(lista.length / CLUBES_POR_PAGINA));
+  const numero = Math.min(paginas, Math.max(1, Number.parseInt(ctx.query.get('pagina'), 10) || 1));
   return {
     html: paginaClubes.render({
       ...ctx,
       datos: {
-        clubes: clubes.listar({ busqueda, estado, anioObjetivo: CICLO, prioridad, avance, responsable, orden }),
+        clubes: lista.slice((numero - 1) * CLUBES_POR_PAGINA, numero * CLUBES_POR_PAGINA),
+        total: lista.length,
+        desde: (numero - 1) * CLUBES_POR_PAGINA + 1,
+        numero,
+        paginas,
         busqueda,
         estado,
         prioridad,
@@ -1189,6 +1201,11 @@ function descargarCsv(ctx) {
       contenido: filas.length === 0 ? '' : exportar.aCsv(filas),
     },
   };
+}
+
+function verMas(ctx) {
+  soloLectura(ctx);
+  return { html: paginaMas.render(ctx) };
 }
 
 function verAcerca(ctx) {

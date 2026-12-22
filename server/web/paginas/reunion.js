@@ -357,7 +357,7 @@ function acordado({ reunion, disciplinas, editable }) {
       palabras: acá no se cargan cantidades de tiras.
     </p>
     ${ui.tabla({
-      clase: 'comparacion acordado',
+      clase: 'comparacion acordado apilada',
       columnas: ['Disciplina', 'Tuvo en 2026', 'Le planteamos', 'Lo acordado en esta reunión'],
       filas: disciplinas.map((d) => [
         html`<strong>${d.disciplina}</strong>`,

@@ -91,10 +91,17 @@ function barraDeVistas({ datos, usuario }) {
 
   return ui.tarjeta({
     titulo: 'Qué período y cómo verlo',
-    cuerpo: html`
+    cuerpo: html`<div class="filtros">
       <div class="pestanas">
         ${RANGOS.map((r) => enlace({ rango: r.valor, desde: '', hasta: '' }, r.texto, datos.rango === r.valor))}
       </div>
+      ${ui.abrirFiltros({
+        texto: 'Más opciones',
+        abierto: Boolean(
+          datos.vista !== 'dia' || datos.pendientesDeActa || datos.modalidad || (usuario && datos.persona === usuario.id),
+        ),
+      })}
+      <div class="filtros__mas">
       <div class="separador"></div>
       <div class="pestanas">
         ${VISTAS.map((v) => enlace({ vista: v.valor }, v.texto, datos.vista === v.valor))}
@@ -116,7 +123,9 @@ function barraDeVistas({ datos, usuario }) {
           'Solo lo mío',
           Boolean(usuario) && datos.persona === usuario.id,
         )}
-      </div>`,
+      </div>
+      </div>
+    </div>`,
   });
 }
 

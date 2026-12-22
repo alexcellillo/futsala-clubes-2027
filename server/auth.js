@@ -5,10 +5,10 @@
 // enlace de un solo uso generado para esa persona, que vence a los 15 minutos (ver
 // `dominio/accesos.js`). Quien se registra solo queda pendiente hasta que Dirección lo
 // aprueba. Usado el enlace,
-// el servidor firma una cookie de sesión con el id del usuario y la cookie vale 30 días.
-// Son 30 días y no 12 horas porque, sin envío de correos, cada enlace nuevo lo tiene que
-// generar alguien a mano. Si alguien pierde el teléfono, se lo desactiva y queda afuera:
-// cada pedido vuelve a leer el usuario de la base.
+// el servidor firma una cookie de sesión con el id del usuario y la cookie vale 365 días.
+// Alex pidió que se entre una vez por año y no cada mes. El precio es que una sesión robada
+// dura lo mismo, así que la salida no es esperar a que venza: si alguien pierde el teléfono,
+// se lo desactiva y queda afuera, porque cada pedido vuelve a leer el usuario de la base.
 //
 // Lo que esto NO resuelve, y conviene tener presente: la aplicación va por HTTP sin
 // cifrar. En la máquina de uno no importa; en una red compartida, el enlace y la cookie
@@ -57,7 +57,7 @@ export function firmarValor(valor) {
  * la aplicación dejaría de funcionar en la máquina de uno, donde no hay certificado.
  */
 /** Cuánto dura una sesión, en segundos. Lo controla también el servidor, no solo el navegador. */
-export const DURACION_SESION = 60 * 60 * 24 * 30;
+export const DURACION_SESION = 60 * 60 * 24 * 365;
 
 export function cookieSesion(usuarioId, { seguro = false } = {}) {
   const cuerpo = `${usuarioId}.${Date.now()}`;

@@ -201,7 +201,9 @@ a:hover { text-decoration-thickness: 2px; }
   .barra-inferior__enlace { padding-inline: 0; }
   .barra-inferior__enlace small { font-size: .6rem; }
 }
+@media (max-width: 340px) { .barra-inferior__enlace small { font-size: .54rem; letter-spacing: -.02em; } }
 @media (min-width: 900px) { .barra-inferior { display: none; } }
+.item--menu { min-height: 48px; align-content: center; color: var(--tinta); font-weight: 600; text-decoration: none; }
 
 /* --- Títulos y franjas ---------------------------------------------------- */
 .titulo-pagina {
@@ -373,6 +375,17 @@ input[type="checkbox"] { width: auto; }
 .plegable summary:hover { color: var(--tinta); }
 .plegable__cuerpo { padding: .2rem .8rem .8rem; border-top: 1px solid var(--borde); }
 
+/* Filtros que en el teléfono arrancan plegados: antes llenaban la primera pantalla. */
+.filtros__mas { display: contents; }
+.filtros__abrir { display: none; }
+@media (max-width: 899px) {
+  .filtros__abrir { display: flex; align-items: center; gap: .5rem; min-height: 44px; font-size: .9rem; font-weight: 600; }
+  .filtros:not(:has(.filtros__abrir input:checked)) .filtros__mas { display: none; }
+}
+.paginador { display: grid; grid-template-columns: 1fr auto 1fr; gap: .6rem; align-items: center; margin-top: 1rem; }
+.paginador .boton { min-height: 44px; justify-self: start; }
+.paginador .boton:last-child { justify-self: end; }
+
 /* --- Progreso ------------------------------------------------------------- */
 .progreso { list-style: none; display: flex; flex-wrap: wrap; gap: .3rem; margin: 0; padding: 0; }
 .progreso__paso {
@@ -397,21 +410,24 @@ input[type="checkbox"] { width: auto; }
    la de tiras se queda angosta, para que el renglón no quede todo lleno de recuadros. */
 .tabla.acordado td { vertical-align: top; }
 .tabla.acordado textarea { width: 100%; min-width: 11rem; min-height: 2.8rem; padding: .35rem .45rem; }
-/* En el celular el acta se escribe apilada: una tarjeta por disciplina, con el campo para
-   escribir a lo ancho. En tabla, la columna de lo acordado quedaba fuera de la pantalla. */
+/* En el celular estas tablas se apilan: una tarjeta por fila. En el acta, el campo para
+   escribir queda a lo ancho. En tabla, la columna de lo acordado quedaba fuera de la pantalla. */
 @media (max-width: 699px) {
-  .tabla-envoltorio:has(> .tabla.acordado) { overflow-x: visible; margin: 0; padding: 0; }
-  .tabla.acordado { min-width: 0; }
-  .tabla.acordado thead { display: none; }
-  .tabla.acordado, .tabla.acordado tbody, .tabla.acordado tr, .tabla.acordado td { display: block; width: 100%; }
-  .tabla.acordado tr { padding: .6rem 0; border-bottom: 1px solid var(--borde); }
-  .tabla.acordado tr:last-child { border-bottom: none; }
-  .tabla.acordado td { border-bottom: none; padding: .2rem 0; }
-  .tabla.acordado td:first-child { font-size: 1rem; padding-bottom: .3rem; }
-  .tabla.acordado td:not(:first-child)::before {
+  .tabla-envoltorio:has(> .tabla.apilada) { overflow-x: visible; margin: 0; padding: 0; }
+  .tabla.apilada { min-width: 0; }
+  .tabla.apilada thead { display: none; }
+  .tabla.apilada, .tabla.apilada tbody, .tabla.apilada tr, .tabla.apilada td { display: block; width: 100%; }
+  .tabla.apilada tr { padding: .6rem 0; border-bottom: 1px solid var(--borde); }
+  .tabla.apilada tr:last-child { border-bottom: none; }
+  .tabla.apilada td { border-bottom: none; padding: .2rem 0; }
+  .tabla.apilada td:first-child { font-size: 1rem; padding-bottom: .3rem; }
+  .tabla.apilada td:not(:first-child)::before {
     content: attr(data-etiqueta); display: block; font-size: .75rem; color: var(--tinta-tenue);
   }
-  .tabla.acordado td:empty::after { content: '—'; color: var(--tinta-tenue); }
+  /* Las que solo se leen van en renglones cortos: etiqueta a la izquierda, dato a la derecha. */
+  .tabla.apilada:not(.acordado) td:not(:first-child) { position: relative; padding-left: 6.5rem; min-height: 1.7rem; }
+  .tabla.apilada:not(.acordado) td:not(:first-child)::before { position: absolute; left: 0; top: .3rem; }
+  .tabla.apilada td:empty::after { content: '—'; color: var(--tinta-tenue); }
   .tabla.acordado textarea { min-width: 0; min-height: 4rem; font-size: 1rem; }
 }
 .tabla.acordado .entrada--numero { width: 4.5rem; text-align: right; font-variant-numeric: tabular-nums; }
