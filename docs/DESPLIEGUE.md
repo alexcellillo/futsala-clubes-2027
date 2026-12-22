@@ -42,12 +42,19 @@ npm run ensayo enlace        # solo si hiciera falta: enlace para entrar como Di
 
 1. Comprobar que el código a publicar incluye todo lo que ya está en producción. Si algo
    se publicó desde una rama que no se subió a GitHub, publicar desde GitHub lo saca.
-2. `node scripts/nube.js respaldo https://futsalagestion.com.ar`
-3. `npx wrangler@4 deploy --env=""`
-4. Entrar y revisar. Para volver al código anterior: `npx wrangler@4 rollback`. Vuelve el
-   código, no los datos; las columnas y tablas nuevas quedan, y el código anterior las
-   ignora. **Ojo:** el código anterior al calendario tampoco conoce el acceso "Solo
-   calendario", así que antes de volver hay que desactivar a esas personas.
+2. En la carpeta que hace el respaldo diario, `npm run respaldo`. Tiene que terminar bien.
+3. Anotar la versión publicada (`npx wrangler@4 deployments list --env=""`), para poder volver.
+4. `npx wrangler@4 deploy --env="" --keep-vars`. Sin `--keep-vars`, Wrangler borra las
+   variables cargadas desde el panel de Cloudflare.
+5. Entrar y revisar.
+6. **Actualizar la carpeta del respaldo diario** a la misma versión y correr `npm run
+   respaldo` de nuevo. El respaldo arma la copia con el esquema de esa carpeta: si la base
+   publicada tiene tablas nuevas y la carpeta no, falla todos los días.
+
+Para volver al código anterior: `npx wrangler@4 rollback <versión> --env=""`. Vuelve el
+código, no los datos; las columnas y tablas nuevas quedan, y el código anterior las ignora.
+**Ojo:** el código anterior al calendario tampoco conoce el acceso "Solo calendario", así que
+antes de volver hay que desactivar a esas personas.
 
 ## Camino A: Cloudflare Tunnel (si hay una máquina que queda prendida)
 
