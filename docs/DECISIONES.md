@@ -138,6 +138,15 @@ ningún compromiso abierto y ningún conflicto de duplicados.
   y las reconfirmaciones se usan a diario en enero y febrero.
 - **Los clubes se muestran de a 20 y lo pendiente va primero**: conflicto de datos, tarea
   vencida, reunión pasada sin marcar o acta sin aprobar. A igualdad, por prioridad.
+- **Inicio empieza por lo pendiente** (reuniones, actas, tareas y reconfirmaciones) y deja los
+  indicadores al final.
+- **Tamaños mínimos:** 13 px para el texto, salvo la barra inferior, la marca y la grilla del
+  calendario, donde no entra; 40 px de alto para lo que se toca, solo en pantallas táctiles.
+- **Las tablas se apilan** en tarjetas por debajo de 700 px (clase `apilada`). Las etiquetas de
+  columna tienen que ser cortas: van a la izquierda del dato.
+- **Sin sesión no se muestra el menú.** El permiso sigue estando en el servidor.
+- **El historial va de a 30 eventos.** Antes mostraba los últimos 200 y lo anterior no se
+  podía ver. Todo evento nuevo necesita su nombre en `EVENTOS` (`club.js`): hay una prueba que lo controla.
 
 ## Flujo de aprobaciones y reaperturas
 

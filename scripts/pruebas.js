@@ -2263,6 +2263,35 @@ seccion('25 bis. Menú del teléfono y lista de clubes en páginas');
 
   const porPendiente = clubes.listar({ orden: 'pendiente' }).map(clubes.tienePendiente);
   ok('Lo pendiente va primero', porPendiente.includes(true) && porPendiente.lastIndexOf(true) < porPendiente.indexOf(false));
+
+  const inicio = String((await pedir('/', deDireccion)).cuerpo);
+  ok('Inicio muestra lo pendiente antes que los números', inicio.indexOf('Tareas vencidas del equipo') > 0 && inicio.indexOf('Tareas vencidas del equipo') < inicio.indexOf('Indicadores del ciclo'));
+
+  const sinSesion = async (ruta) =>
+    String((await atender({
+      req: { method: 'GET', headers: { host: 'localhost' }, socket: { remoteAddress: '127.0.0.1' } },
+      url: new URL(`http://localhost${ruta}`),
+      leerCuerpo: async () => '',
+    })).cuerpo);
+  const ingreso = await sinSesion('/sesion');
+  ok('Antes de entrar no se muestra el menú', !ingreso.includes('barra-inferior') && !ingreso.includes('class="lateral"') && ingreso.includes('Contraseña'));
+  const rechazo = await sinSesion('/clubes');
+  ok('Sin sesión, el aviso lleva al ingreso', rechazo.includes('Ir al ingreso') && !rechazo.includes('barra-inferior'));
+  ok('Estado de la app pide sesión', !(await sinSesion('/acerca')).includes('Arquitectura'));
+
+  const primera = String((await pedir('/historial', deDireccion)).cuerpo);
+  ok('El historial va por páginas', (primera.match(/<li class="item">/g) || []).length === 30 && primera.includes('/historial?pagina=2'));
+  ok('Al cambiar de página conserva el tipo', String((await pedir('/historial?tipo=club.creado', deDireccion)).cuerpo).includes('tipo=club.creado&amp;pagina=2'));
+
+  // Todo lo que el dominio anota en el historial tiene que leerse en palabras.
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const { etiquetaEvento } = await import('../server/web/paginas/club.js');
+  const dominio = new URL('../server/dominio/', import.meta.url);
+  const anotados = new Set(
+    readdirSync(dominio).flatMap((f) => [...readFileSync(new URL(f, dominio), 'utf8').matchAll(/'([a-z]+\.[a-z_]+)'/g)].map((x) => x[1])),
+  );
+  const sinNombre = [...anotados].filter((tipo) => etiquetaEvento(tipo) === tipo);
+  ok(`Los ${anotados.size} eventos del historial tienen nombre en palabras${sinNombre.length ? ` (faltan: ${sinNombre.join(', ')})` : ''}`, anotados.size > 40 && sinNombre.length === 0);
 }
 
 // --- 26. Calendario anual y acceso recortado --------------------------------

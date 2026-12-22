@@ -1,6 +1,7 @@
 import { html } from '../html.js';
 import * as ui from '../ui.js';
 import { pagina } from '../layout.js';
+import { etiquetaEvento } from './club.js';
 import { fechaCorta, fechaHoraCorta, hoy } from '../../lib/fechas.js';
 
 const FILTROS = [
@@ -171,8 +172,8 @@ export function renderFicha({ usuario, csrf, avisos, datos }) {
       subtitulo: 'Lo acordado es lo que dice el acta; Final es lo que el club terminó confirmando. Vacío significa que todavía no se sabe.',
       cuerpo: html`
         ${ui.tabla({
-          clase: 'tabla--numeros comparacion',
-          columnas: ['Disciplina', 'Lo acordado en el acta', 'Final'],
+          clase: 'tabla--numeros comparacion apilada',
+          columnas: ['Disciplina', 'Acordado', 'Final'],
           filas: detalles.map((d) => [
             html`<strong>${d.disciplina}</strong>`,
             d.acordado_texto
@@ -262,11 +263,11 @@ export function renderFicha({ usuario, csrf, avisos, datos }) {
         datos.historial.length === 0
           ? ui.vacio('Todavía no hay eventos.')
           : ui.tabla({
-              clase: 'tabla--compacta',
+              clase: 'tabla--compacta apilada',
               columnas: ['Cuándo', 'Evento', 'Quién', 'Motivo'],
               filas: datos.historial.map((h) => [
                 ui.fechaHora(h.ocurrido_en),
-                html`${h.tipo}${h.estado_anterior ? html`<br><span class="menor">${h.estado_anterior} → ${h.estado_posterior || '—'}</span>` : ''}`,
+                html`${etiquetaEvento(h.tipo)}${h.estado_anterior ? html`<br><span class="menor">${h.estado_anterior} → ${h.estado_posterior || '—'}</span>` : ''}`,
                 h.actor_nombre || '—',
                 h.motivo || '—',
               ]),

@@ -143,23 +143,17 @@ export function render({ usuario, csrf, avisos, datos }) {
 
 /** Cambia de página sin perder los filtros. */
 function paginador(datos) {
-  if (datos.paginas <= 1) return '';
-  const direccion = (numero) => {
-    const valores = { ...datos, q: datos.busqueda };
-    const q = new URLSearchParams(FILTROS.filter((f) => valores[f]).map((f) => [f, valores[f]]));
-    q.set('pagina', numero);
-    return `/clubes?${q}`;
-  };
-  const paso = (numero, texto) =>
-    numero < 1 || numero > datos.paginas
-      ? html`<span></span>`
-      : ui.enlace(direccion(numero), texto, { clase: 'boton boton--secundario' });
-  return html`
-    <nav class="paginador" aria-label="Páginas de clubes">
-      ${paso(datos.numero - 1, 'Anterior')}
-      <span class="menor">Página ${datos.numero} de ${datos.paginas}</span>
-      ${paso(datos.numero + 1, 'Siguiente')}
-    </nav>`;
+  const valores = { ...datos, q: datos.busqueda };
+  return ui.paginador({
+    numero: datos.numero,
+    paginas: datos.paginas,
+    nombre: 'Páginas de clubes',
+    direccion: (numero) => {
+      const q = new URLSearchParams(FILTROS.filter((f) => valores[f]).map((f) => [f, valores[f]]));
+      q.set('pagina', numero);
+      return `/clubes?${q}`;
+    },
+  });
 }
 
 function tarjetaClub(c) {

@@ -385,6 +385,13 @@ function baseDe(ctx) {
 /** Una página se recorre en pocas pantallas de teléfono; con los 245 clubes juntos eran 48. */
 const CLUBES_POR_PAGINA = 20;
 
+/** Qué página mostrar: si piden una que no existe, la más cercana. */
+function paginaPedida(ctx, total, porPagina) {
+  const paginas = Math.max(1, Math.ceil(total / porPagina));
+  const numero = Math.min(paginas, Math.max(1, Number.parseInt(ctx.query.get('pagina'), 10) || 1));
+  return { numero, paginas };
+}
+
 function verClubes(ctx) {
   soloLectura(ctx);
   const busqueda = ctx.query.get('q') || '';
@@ -394,8 +401,7 @@ function verClubes(ctx) {
   const responsable = ctx.query.get('responsable') || '';
   const orden = ctx.query.get('orden') || 'pendiente';
   const lista = clubes.listar({ busqueda, estado, anioObjetivo: CICLO, prioridad, avance, responsable, orden });
-  const paginas = Math.max(1, Math.ceil(lista.length / CLUBES_POR_PAGINA));
-  const numero = Math.min(paginas, Math.max(1, Number.parseInt(ctx.query.get('pagina'), 10) || 1));
+  const { numero, paginas } = paginaPedida(ctx, lista.length, CLUBES_POR_PAGINA);
   return {
     html: paginaClubes.render({
       ...ctx,
@@ -909,14 +915,22 @@ function confirmarResultado(resultado) {
 
 // --- Historial e indicadores -------------------------------------------------
 
+/** Antes se veían solo los últimos 200, todos juntos: lo anterior quedaba fuera de la pantalla. */
+const EVENTOS_POR_PAGINA = 30;
+
 function verHistorial(ctx) {
   soloLectura(ctx);
   const tipo = ctx.query.get('tipo') || '';
+  const total = consultas.contarHistorial({ tipo });
+  const { numero, paginas } = paginaPedida(ctx, total, EVENTOS_POR_PAGINA);
   return {
     html: varias.historial({
       ...ctx,
       datos: {
-        eventos: consultas.historialGeneral({ tipo, limite: 200 }),
+        eventos: consultas.historialGeneral({ tipo, limite: EVENTOS_POR_PAGINA, desde: (numero - 1) * EVENTOS_POR_PAGINA }),
+        total,
+        numero,
+        paginas,
         tipos: consultas.tiposDeEvento(),
         tipo,
       },
@@ -1209,6 +1223,7 @@ function verMas(ctx) {
 }
 
 function verAcerca(ctx) {
+  soloLectura(ctx);
   return {
     html: paginaAcerca.render({
       ...ctx,
