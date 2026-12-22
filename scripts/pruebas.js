@@ -2522,8 +2522,7 @@ seccion('27. La misma aplicación corre en Cloudflare');
       .join('\n');
   ok('Con fechas cargadas no traslada nada', traerCalendario({ email: 'd@example.invalid', tablas: origen }).ok === false);
 
-  const otra = new DatabaseSync(':memory:');
-  const motorDestino = {
+  const motorSobre = (otra) => ({
     abrir: () => ({
       exec: (t) => otra.exec(t),
       prepare: (t) => otra.prepare(t),
@@ -2538,12 +2537,11 @@ seccion('27. La misma aplicación corre en Cloudflare');
           throw error;
         }
       },
-      // Queda abierta para poder volver a abrirla con los mismos datos.
-      close: () => {},
+      close: () => otra.close(),
     }),
     esquema: esquemaTexto,
-  };
-  usarMotorExterno(motorDestino);
+  });
+  usarMotorExterno(motorSobre(new DatabaseSync(':memory:')));
   abrirBase();
   for (const [id, rol] of [['jefa', 'Direccion'], ['lector', 'Consulta']]) {
     ejecutar('INSERT INTO usuario (id, email, nombre, rol, activo, creado_en) VALUES (?, ?, ?, ?, 1, ?)', id, `${id}@club.test`, id, rol, ahora());
@@ -2560,16 +2558,28 @@ seccion('27. La misma aplicación corre en Cloudflare');
   ok('No viajan las personas ficticias', destinoFinal.usuario.length === 2 && destinoFinal.evento_responsable.length === 0 && destinoFinal.evento_calendario.every((x) => x.creado_por_id === 'jefa'));
 
   // Una base anterior al calendario, como la de producción: le faltan las tablas enteras.
-  for (const tabla of ['evento_responsable', 'evento_unidad', 'evento_calendario', 'unidad_responsable', 'competencia']) {
-    otra.exec(`DROP TABLE ${tabla}`);
-  }
-  otra.exec('ALTER TABLE usuario DROP COLUMN alcance');
-  usarMotorExterno(motorDestino);
+  // Se arma con el esquema recortado, porque quitar la última columna de una tabla con
+  // DROP COLUMN falla en algunas versiones de SQLite.
+  const esquemaAnterior = esquemaTexto
+    .replaceAll('\r\n', '\n')
+    .split('-- Calendario anual, comun')[0]
+    .replace(/(google_sub    TEXT),\n  -- 'calendario'[^\n]*\n  alcance [^\n]*\n/, '$1\n');
+  const anterior = new DatabaseSync(':memory:');
+  anterior.exec(esquemaAnterior);
+  anterior
+    .prepare("INSERT INTO usuario (id, email, nombre, rol, creado_en) VALUES ('jefa', 'jefa@club.test', 'jefa', 'Direccion', ?)")
+    .run(ahora());
+  const deAntes = anterior.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((t) => t.name);
+  ok(
+    'La base de partida no tiene nada del calendario',
+    !/alcance/.test(esquemaAnterior) && deAntes.includes('ausencia') && !deAntes.some((t) => /^(evento|competencia|unidad)/.test(t)),
+  );
+  usarMotorExterno(motorSobre(anterior));
   acepta('Una base anterior al calendario se actualiza sola', () => abrirBase());
   ok(
     'Queda con el calendario vacío y sus usuarios intactos',
     exportarTodo().tablas.evento_calendario.length === 0 &&
-      exportarTodo().tablas.usuario.length === 2 &&
+      exportarTodo().tablas.usuario.length === 1 &&
       uno("SELECT alcance FROM usuario WHERE id = 'jefa'").alcance === 'completo',
   );
 }
