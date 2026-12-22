@@ -148,6 +148,18 @@ ningún compromiso abierto y ningún conflicto de duplicados.
 - **El historial va de a 30 eventos.** Antes mostraba los últimos 200 y lo anterior no se
   podía ver. Todo evento nuevo necesita su nombre en `EVENTOS` (`club.js`): hay una prueba que lo controla.
 
+## Estilo
+
+- **Los colores salen de la revista Temporada 2027.** El celeste de la revista (`#019cd8`) no da
+  contraste con texto: para leer y tocar se usa un azul más oscuro (`--acento`, `#0072a3`).
+  Todo texto tiene que dar 4,5:1 o más contra su fondo, en claro y en oscuro.
+- **Letras:** Archivo expandida en los títulos y Barlow en el resto, las dos libres (SIL OFL) y
+  servidas desde `public/fuentes`. Archivo ocupa el lugar de Organetto, la letra de la marca,
+  hasta confirmar su licencia para web.
+- **El papel, la cinta y el collage no van en pantallas de trabajo** (listas, tablas,
+  formularios, actas y avisos): quedan para el ingreso, los bloques sin pendientes y los meses.
+- **Los colores de competencias y unidades no dependen de esto** y no cambiaron.
+
 ## Flujo de aprobaciones y reaperturas
 
 - Los sellos (`validado_por`, `validado_en`) salen de la sesión y del reloj del servidor,
