@@ -2664,6 +2664,21 @@ seccion('27. La misma aplicación corre en Cloudflare');
   );
 }
 
+// --- Estilo -----------------------------------------------------------------
+
+{
+  // Sin el archivo o sin su tipo, el navegador cae callado en la letra del sistema.
+  const { existsSync, readFileSync } = await import('node:fs');
+  const estilos = readFileSync(new URL('../public/estilos.css', import.meta.url), 'utf8');
+  const servidor = readFileSync(new URL('../server/index.js', import.meta.url), 'utf8');
+  const letras = [...estilos.matchAll(/url\("(\/fuentes\/[^"]+)"\)/g)].map((x) => x[1]);
+  ok(
+    'Las letras que piden los estilos están en el repositorio',
+    letras.length > 0 && letras.every((ruta) => existsSync(new URL(`../public${ruta}`, import.meta.url))),
+  );
+  ok('El servidor entrega las letras con su tipo', /'\.woff2': 'font\/woff2'/.test(servidor));
+}
+
 // --- Cierre -----------------------------------------------------------------
 
 cerrarBase();
