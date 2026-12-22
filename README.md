@@ -201,6 +201,10 @@ distinción a la vista de cualquiera que la use. Resumen:
   ("mantiene Liga de Honor B", "lo define en diciembre"): no se cargan cantidades de
   tiras. La ficha del club lo muestra junto a lo de 2026 y lo pretendido, con enlace al
   acta, pero no lo edita: no hay dos lugares para lo mismo.
+- **Dos agendas, Futsala y BAFI**, con una entrada para cada una y la misma ficha de club. Los
+  dos equipos ven y editan todo según su rol; el historial guarda quién cambió qué y qué decía
+  antes. En cualquier reunión se anota qué liga se ofreció (Futsala, BAFI o Ingreso AFA) y en
+  la ficha se define en cuál juega. `/ligas` muestra quién falta definir.
 - **Calendario anual** de las seis unidades de negocio: vista mensual, filtros por unidad,
   competencia y tipo, color por competencia, alta y edición sobre la grilla, y permisos por unidad.
 - Autorización por rol en cada operación (Dirección, Colaborador, Consulta), aplicada en

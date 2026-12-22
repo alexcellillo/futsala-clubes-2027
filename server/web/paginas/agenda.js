@@ -1,6 +1,7 @@
-import { html } from '../html.js';
+import { html, crudo } from '../html.js';
 import * as ui from '../ui.js';
 import { pagina } from '../layout.js';
+import { puedeEscribir } from '../../auth.js';
 import {
   fechaHoraCorta,
   fechaLarga,
@@ -10,6 +11,74 @@ import {
   nombreDiaDe,
   diasEntre,
 } from '../../lib/fechas.js';
+
+/** Las dos agendas, cada una con su logo. */
+const AGENDAS = [
+  { id: 'futsala', nombre: 'Futsala', logo: html`<img src="/marca.webp" alt="" width="2000" height="1767">` },
+  { id: 'bafi', nombre: 'BAFI', logo: html`<img src="/bafi.webp" alt="" width="225" height="245">` },
+];
+
+function puertas(porSemana, elegida = null) {
+  return html`<nav class="puertas" aria-label="Agendas">
+    ${AGENDAS.map(
+      (a) => html`<a class="puerta ${a.id === elegida ? 'puerta--activa' : ''}" href="/agenda?liga=${a.id}"
+          ${crudo(a.id === elegida ? 'aria-current="page"' : '')}>
+        <span class="puerta__logo puerta__logo--${a.id}" aria-hidden="true">${a.logo}</span>
+        <strong>${a.nombre}</strong>
+        <span class="menor">${porSemana[a.id]} esta semana</span>
+      </a>`,
+    )}
+  </nav>`;
+}
+
+/** La entrada: los dos logos y lo que viene en cualquiera de las dos. */
+export function entrada({ usuario, csrf, avisos, datos }) {
+  return pagina({
+    titulo: 'Agenda',
+    subtitulo: 'Elegí la liga para ver y cargar sus reuniones.',
+    ruta: '/agenda',
+    usuario,
+    csrf,
+    avisos,
+    acciones: ui.enlace('/ligas', 'Liga de cada club', { clase: 'boton boton--secundario' }),
+    contenido: html`
+      ${puertas(datos.porSemana)}
+      ${ui.tarjeta({
+        titulo: 'Lo próximo',
+        subtitulo: 'De las dos ligas.',
+        cuerpo:
+          datos.proximas.length === 0
+            ? ui.vacio('No hay reuniones programadas de hoy en adelante.')
+            : html`<ul class="lista-limpia">${datos.proximas.map((m) => item(m, { datos, conLiga: true }))}</ul>`,
+      })}`,
+  });
+}
+
+/** Primer paso para agendar en Futsala: elegir el club. */
+export function elegirClub({ usuario, csrf, avisos, datos }) {
+  return pagina({
+    titulo: 'Reunión de Futsala',
+    subtitulo: 'Elegí el club y seguí en su ficha.',
+    ruta: '/agenda',
+    usuario,
+    csrf,
+    avisos,
+    acciones: ui.enlace('/agenda?liga=futsala', 'Volver a la agenda', { clase: 'boton boton--texto' }),
+    contenido: ui.tarjeta({
+      titulo: 'Agendar',
+      cuerpo: html`<form method="get" action="/reuniones/nueva" class="formulario">
+        ${ui.seleccion({
+          nombre: 'club',
+          etiqueta: 'Club',
+          opciones: datos.clubes.map((c) => ({ valor: c.id, texto: c.nombre })),
+          vacioTexto: 'Elegí el club',
+          obligatorio: true,
+        })}
+        <div>${ui.boton('Seguir')}</div>
+      </form>`,
+    }),
+  });
+}
 
 /** Los rangos que se eligen con un clic. El servidor los resuelve a fechas concretas. */
 const RANGOS = [
@@ -32,7 +101,9 @@ const VISTAS = [
 export function render({ usuario, csrf, avisos, datos }) {
   const grupos = agrupar(datos);
 
+  const deBafi = datos.liga === 'bafi';
   const contenido = html`
+    ${puertas(datos.porSemana, datos.liga)}
     ${barraDeVistas({ datos, usuario })}
     ${filtros({ datos })}
     ${resumen(datos)}
@@ -54,7 +125,7 @@ export function render({ usuario, csrf, avisos, datos }) {
             hayFiltros(datos) ? 'Ninguna reunión entra en este filtro.' : 'No hay reuniones todavía.',
             hayFiltros(datos)
               ? 'Probá con "Todo" arriba, o limpiá los filtros.'
-              : 'Se agendan desde la ficha de cada club.',
+              : 'Usá "Agendar reunión" para cargar la primera.',
           ),
         })
       : grupos.map((grupo) =>
@@ -69,8 +140,10 @@ export function render({ usuario, csrf, avisos, datos }) {
         )}`;
 
   return pagina({
-    titulo: 'Agenda',
+    titulo: deBafi ? 'Agenda de BAFI' : 'Agenda de Futsala',
     subtitulo: 'Encuentros con los clubes del ciclo.',
+    acciones:
+      puedeEscribir(usuario) ? ui.enlace(deBafi ? '/bafi/reuniones/nueva' : '/reuniones/nueva', 'Agendar reunión', { clase: 'boton' }) : null,
     ruta: '/agenda',
     usuario,
     csrf,
@@ -110,7 +183,7 @@ function barraDeVistas({ datos, usuario }) {
       <div class="pestanas">
         ${enlace(
           { pendientes: datos.pendientesDeActa ? '' : '1' },
-          'Pendientes de acta',
+          datos.liga === 'bafi' ? 'Pasadas sin marcar' : 'Pendientes de acta',
           datos.pendientesDeActa,
         )}
         ${enlace(
@@ -139,6 +212,7 @@ function filtros({ datos }) {
     ),
     cuerpo: html`
       <form method="get" action="/agenda" class="formulario formulario--filas">
+        <input type="hidden" name="liga" value="${datos.liga}">
         <input type="hidden" name="vista" value="${datos.vista}">
         ${datos.pendientesDeActa ? html`<input type="hidden" name="pendientes" value="1">` : ''}
         ${ui.seleccion({
@@ -161,7 +235,7 @@ function filtros({ datos }) {
           etiqueta: 'Estado',
           valor: datos.estado,
           vacioTexto: 'Todos',
-          opciones: ['Borrador', 'Programada', 'Realizada', 'Cancelada'].map((e) => ({ valor: e, texto: e })),
+          opciones: ['Borrador', 'Programada', 'Realizada', 'Cancelada'].filter((e) => datos.liga !== 'bafi' || e !== 'Borrador').map((e) => ({ valor: e, texto: e })),
         })}
         ${ui.seleccion({
           nombre: 'modalidad',
@@ -174,7 +248,7 @@ function filtros({ datos }) {
         ${ui.campo({ nombre: 'hasta', etiqueta: 'Hasta', tipo: 'date', valor: datos.hasta })}
         <div class="acciones-fila" style="align-self:end">
           ${ui.boton('Filtrar', { clase: 'boton boton--secundario' })}
-          ${ui.enlace('/agenda', 'Limpiar todo', { clase: 'boton boton--texto' })}
+          ${ui.enlace(`/agenda?liga=${datos.liga}`, 'Limpiar todo', { clase: 'boton boton--texto' })}
         </div>
       </form>`,
   });
@@ -189,7 +263,7 @@ function resumen(datos) {
   if (vivas.length === 0) return '';
   const visitas = vivas.filter((m) => m.modalidad === 'En el club').length;
   const minutos = vivas.reduce((total, m) => total + duracion(m), 0);
-  const sinActa = vivas.filter((m) => m.estado === 'Realizada' && m.acta_estado !== 'Validada').length;
+  const sinActa = vivas.filter((m) => m.acta_estado && m.estado === 'Realizada' && m.acta_estado !== 'Validada').length;
 
   return html`
     <p class="menor resumen-agenda">
@@ -209,10 +283,12 @@ function duracion(m) {
   return Number.isNaN(a) || Number.isNaN(b) ? 0 : Math.max(0, (b - a) / 60000);
 }
 
-function item(m, { datos, mostrarFecha = true }) {
+function item(m, { datos, mostrarFecha = true, conLiga = false }) {
+  // Las de BAFI no tienen acta_estado: su acta no pasa por revisión.
+  const deBafi = !m.acta_estado;
   const esHoy = soloFecha(m.inicio) === datos.hoy;
   const pasada = m.inicio && soloFecha(m.inicio) < datos.hoy;
-  const sinActa = m.estado === 'Realizada' && m.acta_estado !== 'Validada';
+  const sinActa = !deBafi && m.estado === 'Realizada' && m.acta_estado !== 'Validada';
   const sinMarcar = m.estado === 'Programada' && m.fin && datos.ahora && m.fin < datos.ahora;
 
   return html`
@@ -225,14 +301,16 @@ function item(m, { datos, mostrarFecha = true }) {
           : ''}">
       <div class="fila-entre">
         <span class="item__titulo">
-          ${ui.enlace(`/reuniones/${m.id}`, m.club_nombre)}
+          ${ui.enlace(`${deBafi ? '/bafi' : ''}/reuniones/${m.id}`, conLiga ? `${deBafi ? 'BAFI' : 'Futsala'} · ${m.club_nombre}` : m.club_nombre)}
           ${esHoy ? ui.estado('hoy', { tono: 'info' }) : ''}
         </span>
         <span class="acciones-fila">
           ${ui.estado(m.estado)}
-          ${ui.estado(`Acta: ${m.acta_estado}`, {
-            tono: m.acta_estado === 'Validada' ? 'exito' : m.acta_estado === 'Para revisar' ? 'aviso' : 'neutro',
-          })}
+          ${deBafi
+            ? ''
+            : ui.estado(`Acta: ${m.acta_estado}`, {
+                tono: m.acta_estado === 'Validada' ? 'exito' : m.acta_estado === 'Para revisar' ? 'aviso' : 'neutro',
+              })}
         </span>
       </div>
       <span class="item__meta">
@@ -361,6 +439,7 @@ function consulta(datos, cambios) {
   // arrastran en el enlace, o diría dos veces lo mismo y "esta semana" quedaría
   // congelada en las fechas de hoy.
   const actual = {
+    liga: datos.liga,
     rango: datos.rango,
     desde: datos.rango ? '' : datos.desde,
     hasta: datos.rango ? '' : datos.hasta,
@@ -375,7 +454,7 @@ function consulta(datos, cambios) {
   for (const [clave, valor] of Object.entries({ ...actual, ...cambios })) {
     if (valor) partes.push(`${clave}=${encodeURIComponent(valor)}`);
   }
-  return partes.length > 0 ? `?${partes.join('&')}` : '';
+  return `?${partes.join('&')}`;
 }
 
 function hayFiltros(datos) {

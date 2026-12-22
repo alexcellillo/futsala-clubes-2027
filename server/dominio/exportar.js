@@ -18,6 +18,8 @@ export const TABLAS = [
   'evento_unidad',
   'evento_responsable',
   'unidad_responsable',
+  'reunion_bafi',
+  'club_liga',
 ];
 
 // Con qué entra cada uno no sale nunca de la base: ni el hash de la contraseña ni la cuenta

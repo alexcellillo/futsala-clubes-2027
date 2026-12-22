@@ -2,6 +2,10 @@ import { html, parrafos } from '../html.js';
 import * as ui from '../ui.js';
 import { pagina } from '../layout.js';
 import { fechaCorta, fechaHoraCorta } from '../../lib/fechas.js';
+import { nombreLiga } from '../../lib/ligas.js';
+import { cambiosDe, detalleDeCambios } from '../cambios.js';
+import { tarjetaLigas } from './ligas.js';
+import { tarjetaReuniones as tarjetaReunionesBafi } from './bafi.js';
 
 export function render({ usuario, csrf, avisos, datos }) {
   const { club, plan } = datos;
@@ -30,6 +34,7 @@ function sinPlan({ csrf, datos, esDireccion, puedeEscribir }) {
       tono: 'aviso',
       titulo: 'Próximo paso',
     })}
+    ${deLasDosLigas({ csrf, datos, puedeEscribir })}
     ${datosDelClub({ csrf, datos, esDireccion, puedeEscribir })}
     ${esDireccion
       ? ui.tarjeta({
@@ -57,7 +62,15 @@ function sinPlan({ csrf, datos, esDireccion, puedeEscribir }) {
           }),
         })
       : ''}
-    ${tarjetaHistorial(datos.historial)}`;
+    ${tarjetaHistorial(datos)}`;
+}
+
+/** Lo que el club tiene con cualquiera de las dos ligas, haya o no plan de Futsala. */
+function deLasDosLigas({ csrf, datos, puedeEscribir }) {
+  const { club, ligas, reunionesBafi } = datos;
+  return html`
+    ${tarjetaLigas({ csrf, club, ligas, puedeEscribir })}
+    ${tarjetaReunionesBafi({ club, reuniones: reunionesBafi, puedeEscribir })}`;
 }
 
 function conPlan({ usuario, csrf, datos, esDireccion, puedeEscribir }) {
@@ -98,6 +111,8 @@ function conPlan({ usuario, csrf, datos, esDireccion, puedeEscribir }) {
 
     ${tarjetaReuniones({ csrf, datos, puedeEscribir, usuario })}
 
+    ${deLasDosLigas({ csrf, datos, puedeEscribir })}
+
     ${tarjetaTiras({ csrf, datos, esDireccion })}
 
     ${tarjetaReconfirmacion({ csrf, datos, esDireccion, puedeEscribir })}
@@ -106,7 +121,7 @@ function conPlan({ usuario, csrf, datos, esDireccion, puedeEscribir }) {
 
     ${datosDelClub({ csrf, datos, esDireccion, puedeEscribir })}
 
-    ${tarjetaHistorial(datos.historial)}`;
+    ${tarjetaHistorial(datos)}`;
 }
 
 /** Los pasos del circuito, en el orden en que pasan de verdad. */
@@ -431,6 +446,7 @@ function tarjetaReuniones({ csrf, datos, puedeEscribir, usuario }) {
             <div class="separador"></div>
             ${ui.detalleAbrible({
               titulo: 'Agendar reunión',
+              id: 'agendar',
               abierto: reuniones.length === 0,
               cuerpo: ui.formulario({
                 accion: `/planes/${plan.id}/reuniones`,
@@ -693,11 +709,11 @@ function datosDelClub({ csrf, datos, esDireccion, puedeEscribir }) {
   });
 }
 
-function tarjetaHistorial(historial) {
+function tarjetaHistorial({ historial, personas }) {
   return ui.tarjeta({
     titulo: 'Historial',
     id: 'historial',
-    subtitulo: 'Solo se agrega: nadie edita ni borra eventos desde la aplicación.',
+    subtitulo: 'Lo de las dos ligas. Solo se agrega: nadie edita ni borra eventos desde la aplicación.',
     cuerpo:
       historial.length === 0
         ? ui.vacio('Todavía no hay eventos registrados para este club.')
@@ -707,11 +723,11 @@ function tarjetaHistorial(historial) {
               columnas: ['Cuándo', 'Qué pasó', 'Quién', 'Motivo'],
               filas: historial.slice(0, 25).map((h) => [
                 ui.fechaHora(h.ocurrido_en),
-                html`${etiquetaEvento(h.tipo)}${
+                html`${tituloDeEvento(h)}${
                   h.estado_anterior || h.estado_posterior
                     ? html`<br><span class="menor">${h.estado_anterior || '—'} → ${h.estado_posterior || '—'}</span>`
                     : ''
-                }`,
+                }${detalleDeCambios(cambiosDe(h, personas))}`,
                 h.actor_nombre || '—',
                 h.motivo ? html`<span class="menor">${h.motivo}</span>` : '—',
               ]),
@@ -781,10 +797,33 @@ const EVENTOS = {
   'usuario.creado': 'Usuario creado',
   'usuario.acceso': 'Rol o acceso de usuario cambiado',
   'parametros.actualizados': 'Parámetros del ciclo actualizados',
+  'bafi.creada': 'BAFI · Reunión agendada',
+  'bafi.agenda': 'BAFI · Agenda de la reunión editada',
+  'bafi.acta': 'BAFI · Acta u observaciones editadas',
+  'bafi.realizada': 'BAFI · Reunión realizada',
+  'bafi.cancelada': 'BAFI · Reunión cancelada',
+  'liga.ofrecida': 'Liga ofrecida',
+  'liga.oferta_anulada': 'Oferta de liga anulada',
+  'liga.decidida': 'Liga definida',
+  'liga.decision_anulada': 'Definición de liga anulada',
+  'solicitud.rechazada': 'Solicitud de acceso rechazada',
   'conflicto.resuelto': 'Conflicto de datos resuelto',
   'importacion.realizada': 'Importación de datos',
 };
 
 export function etiquetaEvento(tipo) {
   return EVENTOS[tipo] || tipo;
+}
+
+/** El evento con nombre propio: de qué agenda viene y, si es de ligas, cuál. */
+export function tituloDeEvento(h) {
+  if (h.tipo.startsWith('liga.')) {
+    const { liga, agenda } = JSON.parse(h.datos_posteriores || '{}');
+    const nombre = nombreLiga(liga);
+    if (h.tipo === 'liga.ofrecida') return `${nombreLiga(agenda)} · Se le ofreció ${nombre}`;
+    if (h.tipo === 'liga.oferta_anulada') return `${nombreLiga(agenda)} · Se anuló la oferta de ${nombre}`;
+    return h.tipo === 'liga.decidida' ? `Liga definida: ${nombre}` : `Ya no está definida: ${nombre}`;
+  }
+  const deFutsala = h.tipo.startsWith('reunion.') || h.tipo.startsWith('acta.');
+  return `${deFutsala ? 'Futsala · ' : ''}${etiquetaEvento(h.tipo)}`;
 }

@@ -132,7 +132,7 @@ function manejarError({ error, ctx }) {
       const volver = destinoDeRetorno(ctx);
       return responder(303, {
         redirect: volver,
-        aviso: { tono: error.estado === 403 ? 'alerta' : 'aviso', texto: error.message, ayuda: error.ayuda },
+        aviso: { error: true, tono: error.estado === 403 ? 'alerta' : 'aviso', texto: error.message, ayuda: error.ayuda },
       });
     }
     const esFaltante = error instanceof ErrorNoEncontrado;
@@ -158,6 +158,7 @@ function manejarError({ error, ctx }) {
       return responder(303, {
         redirect: destinoDeRetorno(ctx),
         aviso: {
+          error: true,
           tono: 'alerta',
           texto: traducido,
           ayuda: 'La regla la aplicó la base de datos, no solo la pantalla.',
@@ -266,7 +267,7 @@ function leerAviso(cookies) {
   try {
     const aviso = JSON.parse(bruto);
     if (aviso && typeof aviso.texto === 'string') {
-      return [{ tono: aviso.tono || 'info', texto: aviso.texto, ayuda: aviso.ayuda || null }];
+      return [{ tono: aviso.tono || 'info', texto: aviso.texto, ayuda: aviso.ayuda || null, error: aviso.error === true }];
     }
   } catch {
     // aviso corrupto: se descarta

@@ -234,6 +234,32 @@ Definido por Alex el 21/12/2026: mensual, editable y con filtros por unidad de n
   conserva y se muestra aparte, sin adivinar a qué usuario corresponde.
 - **Las fechas de la revista 2027** se cargan con un botón, solo si el calendario está vacío.
 
+## Agendas de Futsala y BAFI
+
+- **Las reuniones de BAFI van en su propia tabla (`reunion_bafi`)**, atadas al club y no a un
+  plan. Se probó marcarlas dentro de `reunion`: la reconfirmación de Futsala tomaba el acta de
+  BAFI como la última aprobada y los indicadores se mezclaban. Con tabla propia, nada de lo que
+  se carga en BAFI cambia la agenda, los indicadores ni los cierres de Futsala.
+- **Sin permisos por equipo.** Es una decisión de Alex: los dos equipos trabajan juntos a
+  diario. Valen los roles de siempre, y el control es el historial, que guarda quién cambió
+  cada campo, qué decía y qué dice.
+- **El acta de BAFI no pasa por revisión** y se corrige siempre que la reunión no esté
+  cancelada. No tiene reconfirmación.
+- **La liga ofrecida o definida (`club_liga`) es del club y no del plan.** Desmarcar anula la
+  fila y no la borra. Un club puede tener más de una definida.
+- **El aviso de superposición mira las dos agendas**: quien tiene una reunión de Futsala a la
+  misma hora que una de BAFI se entera en cualquiera de las dos. Avisa y no bloquea.
+- `/agenda` sin nada más abre las dos entradas. Con filtros y sin liga abre Futsala, para que
+  sigan sirviendo los enlaces guardados.
+
+## No perder lo escrito en un acta
+
+- "Marcar como realizada" y "Enviar a revisión" eran formularios aparte: al tocarlos sin haber
+  guardado, el acta escrita se perdía. Ahora son botones del mismo formulario y **primero se
+  guarda, siempre**; si falta un dato para el paso siguiente, lo escrito ya quedó en la base.
+- Con JavaScript, además, se avisa si otro formulario de la pantalla tiene cambios sin guardar,
+  y si el servidor rechaza un envío, lo escrito se repone en su lugar.
+
 ## Concurrencia
 
 Cada registro lleva `version`. Los formularios de edición la envían y la escritura es

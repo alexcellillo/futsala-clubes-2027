@@ -671,3 +671,82 @@ CREATE TABLE IF NOT EXISTS unidad_responsable (
   creado_en  TEXT NOT NULL,
   PRIMARY KEY (unidad, usuario_id)
 );
+
+-- ---------------------------------------------------------------------------
+-- Agenda de BAFI. Va en su propia tabla y no en `reunion`: la reconfirmacion de Futsala
+-- toma la ultima acta aprobada del plan, y un acta de BAFI ahi ocuparia ese lugar.
+-- El club es el mismo para las dos ligas.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS reunion_bafi (
+  id                   TEXT PRIMARY KEY,
+  club_id              TEXT NOT NULL REFERENCES club(id) ON DELETE RESTRICT,
+  inicio               TEXT NOT NULL,
+  fin                  TEXT NOT NULL,
+  lugar                TEXT,
+  modalidad            TEXT NOT NULL DEFAULT 'En la liga'
+                         CHECK (modalidad IN ('En la liga', 'En el club', 'Llamada')),
+  estado               TEXT NOT NULL DEFAULT 'Programada'
+                         CHECK (estado IN ('Programada', 'Realizada', 'Cancelada')),
+  -- Mismos nombres que en `reunion`: quien la tiene, quien acompana y quien toma nota.
+  director1_id         TEXT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+  director2_id         TEXT REFERENCES usuario(id) ON DELETE RESTRICT,
+  acta_responsable_id  TEXT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+  nota                 TEXT,
+  delegados_presentes  TEXT,
+  acta                 TEXT,
+  proximo_paso         TEXT,
+  fecha_recontacto     TEXT,
+  motivo_cancelacion   TEXT,
+  creado_en            TEXT NOT NULL,
+  creado_por_id        TEXT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+  version              INTEGER NOT NULL DEFAULT 1,
+  CHECK (fin > inicio),
+  CHECK (director2_id IS NULL OR director1_id <> director2_id),
+  CHECK (modalidad <> 'En el club' OR lugar IS NOT NULL),
+  CHECK (estado <> 'Realizada' OR (delegados_presentes IS NOT NULL AND acta IS NOT NULL)),
+  CHECK (estado <> 'Cancelada' OR motivo_cancelacion IS NOT NULL)
+);
+
+CREATE INDEX IF NOT EXISTS reunion_bafi_club_idx ON reunion_bafi (club_id);
+CREATE INDEX IF NOT EXISTS reunion_bafi_inicio_idx ON reunion_bafi (inicio);
+
+CREATE TRIGGER IF NOT EXISTS reunion_bafi_club_fijo BEFORE UPDATE OF club_id ON reunion_bafi
+WHEN NEW.club_id <> OLD.club_id
+BEGIN
+  SELECT RAISE(ABORT, 'Una reunion de BAFI no cambia de club');
+END;
+
+CREATE TRIGGER IF NOT EXISTS reunion_bafi_sin_borrar BEFORE DELETE ON reunion_bafi
+BEGIN
+  SELECT RAISE(ABORT, 'Las reuniones de BAFI no se borran: se cancelan con motivo');
+END;
+
+-- En que liga juega cada club: lo que se le ofrecio en una reunion, de Futsala o de BAFI, y
+-- lo que se decidio. Puede ser mas de una. No se borra: se anula y queda quien lo hizo.
+CREATE TABLE IF NOT EXISTS club_liga (
+  id               TEXT PRIMARY KEY,
+  club_id          TEXT NOT NULL REFERENCES club(id) ON DELETE RESTRICT,
+  anio             INTEGER NOT NULL CHECK (anio BETWEEN 2020 AND 2100),
+  liga             TEXT NOT NULL CHECK (liga IN ('liga', 'bafi', 'afa')),
+  estado           TEXT NOT NULL CHECK (estado IN ('Ofrecida', 'Decidida')),
+  -- De donde sale una oferta: una sola de las dos.
+  reunion_id       TEXT REFERENCES reunion(id) ON DELETE RESTRICT,
+  reunion_bafi_id  TEXT REFERENCES reunion_bafi(id) ON DELETE RESTRICT,
+  creado_en        TEXT NOT NULL,
+  creado_por_id    TEXT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+  anulado_en       TEXT,
+  anulado_por_id   TEXT REFERENCES usuario(id) ON DELETE RESTRICT,
+  CHECK ((estado = 'Ofrecida') = ((reunion_id IS NULL) <> (reunion_bafi_id IS NULL))),
+  CHECK (estado = 'Ofrecida' OR (reunion_id IS NULL AND reunion_bafi_id IS NULL)),
+  CHECK ((anulado_en IS NULL) = (anulado_por_id IS NULL))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS club_liga_vigente
+  ON club_liga (club_id, anio, liga, estado, IFNULL(reunion_id, ''), IFNULL(reunion_bafi_id, ''))
+  WHERE anulado_en IS NULL;
+
+CREATE TRIGGER IF NOT EXISTS club_liga_sin_borrar BEFORE DELETE ON club_liga
+BEGIN
+  SELECT RAISE(ABORT, 'La liga de un club no se borra: se anula');
+END;

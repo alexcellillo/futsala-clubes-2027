@@ -43,7 +43,9 @@ export function render({ usuario, csrf, avisos, datos }) {
                   (m) => html`
                     <li class="item ${m.modalidad === 'En el club' ? 'item--visita' : ''}">
                       <span class="item__titulo">
-                        ${ui.enlace(`/reuniones/${m.id}`, m.club_nombre)}
+                        ${m.liga === 'bafi'
+                          ? ui.enlace(`/bafi/reuniones/${m.id}`, `BAFI · ${m.club_nombre}`)
+                          : ui.enlace(`/reuniones/${m.id}`, m.club_nombre)}
                       </span>
                       <span class="item__meta">
                         ${ui.fechaHora(m.inicio)} ${ui.etiquetaModalidad(m.modalidad)}${m.lugar ? ` ${m.lugar}` : ''}

@@ -2,7 +2,8 @@ import { html, parrafos } from '../html.js';
 import * as ui from '../ui.js';
 import { pagina } from '../layout.js';
 import { fechaCorta, fechaHoraCorta } from '../../lib/fechas.js';
-import { etiquetaEvento } from './club.js';
+import { etiquetaEvento, tituloDeEvento } from './club.js';
+import { cambiosDe, detalleDeCambios, sinCambios } from '../cambios.js';
 import { bloqueGoogle } from './ingreso.js';
 
 // --- Historial ---------------------------------------------------------------
@@ -24,6 +25,13 @@ export function historial({ usuario, csrf, avisos, datos }) {
             vacioTexto: 'Todos',
             opciones: datos.tipos.map((t) => ({ valor: t, texto: etiquetaEvento(t) })),
           })}
+          ${ui.seleccion({
+            nombre: 'persona',
+            etiqueta: 'Quién',
+            valor: datos.persona,
+            vacioTexto: 'Cualquiera',
+            opciones: [...datos.personas].map(([valor, texto]) => ({ valor, texto })),
+          })}
           <div class="acciones-fila" style="align-self:end">
             ${ui.boton('Filtrar', { clase: 'boton boton--secundario' })}
             ${ui.enlace('/historial', 'Limpiar', { clase: 'boton boton--texto' })}
@@ -37,10 +45,12 @@ export function historial({ usuario, csrf, avisos, datos }) {
           ? ui.vacio('Todavía no hay eventos registrados.')
           : html`<ul class="lista-limpia">
               ${datos.eventos.map(
-                (h) => html`
+                (h) => {
+                  const cambios = cambiosDe(h, datos.personas);
+                  return html`
                   <li class="item">
                     <div class="fila-entre">
-                      <span class="item__titulo">${etiquetaEvento(h.tipo)}</span>
+                      <span class="item__titulo">${tituloDeEvento(h)}</span>
                       <span class="menor">${fechaHoraCorta(h.ocurrido_en)}</span>
                     </div>
                     <span class="item__meta">
@@ -49,26 +59,29 @@ export function historial({ usuario, csrf, avisos, datos }) {
                       ${h.estado_anterior || h.estado_posterior ? html`· ${h.estado_anterior || '—'} → ${h.estado_posterior || '—'}` : ''}
                     </span>
                     ${h.motivo ? html`<span class="item__meta">Motivo: ${h.motivo}</span>` : ''}
-                    ${h.datos_anteriores
+                    ${detalleDeCambios(cambios)}
+                    ${sinCambios(h) ? html`<span class="menor">Se guardó sin cambiar nada.</span>` : ''}
+                    ${h.datos_anteriores && h.datos_anteriores !== '{}' && cambios.length === 0 && !sinCambios(h)
                       ? ui.detalleAbrible({
                           titulo: 'Ver copia anterior guardada',
                           cuerpo: html`<pre class="mono texto-largo">${formatearJson(h.datos_anteriores)}</pre>`,
                         })
                       : ''}
-                  </li>`,
+                  </li>`;
+                },
               )}
             </ul>
             ${ui.paginador({
               numero: datos.numero,
               paginas: datos.paginas,
               nombre: 'Páginas del historial',
-              direccion: (n) => `/historial?${new URLSearchParams({ ...(datos.tipo ? { tipo: datos.tipo } : {}), pagina: n })}`,
+              direccion: (n) => `/historial?${new URLSearchParams({ ...(datos.tipo ? { tipo: datos.tipo } : {}), ...(datos.persona ? { persona: datos.persona } : {}), pagina: n })}`,
             })}`,
     })}`;
 
   return pagina({
     titulo: 'Historial',
-    subtitulo: 'Auditoría de aprobaciones, reaperturas y cambios de estado.',
+    subtitulo: 'Quién cambió qué y cuándo, en Futsala y en BAFI.',
     ruta: '/historial',
     usuario,
     csrf,
