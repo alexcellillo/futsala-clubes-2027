@@ -48,6 +48,8 @@ const MAS = { href: '/mas', texto: 'Más', icono: '⋯' };
 
 /** Cada uno ve en el menú solo lo que puede abrir. El permiso está en el servidor. */
 export function menuDe(usuario) {
+  // Sin sesión no hay nada para abrir: solo se muestran la marca y el ingreso.
+  if (!usuario) return { principales: [], secundarias: [], barra: [], deMas: [] };
   if (soloCalendario(usuario)) {
     const principales = PRINCIPALES.filter((i) => i.href === '/calendario');
     const secundarias = [{ href: '/cuenta', texto: 'Mi cuenta' }];
@@ -128,8 +130,8 @@ export function pagina({
     </div>
   </header>
 
-  <div class="disposicion">
-    <nav class="lateral" aria-label="Secciones">
+  <div class="disposicion${usuario ? '' : crudo(' disposicion--sin-menu')}">
+    ${usuario ? html`<nav class="lateral" aria-label="Secciones">
       <ul class="lateral__lista">
         ${principales.map(
           (item) => html`
@@ -152,10 +154,10 @@ export function pagina({
         )}
       </ul>
       <p class="lateral__nota">
-        Uso interno. Se entra con enlace de un solo uso.
+        Uso interno de FUTSALA.
         ${soloCalendario(usuario) ? '' : html`<a href="/acerca">Qué funciona y qué falta</a>`}
       </p>
-    </nav>
+    </nav>` : ''}
 
     <main class="principal${anchoCompleto ? crudo(' principal--ancho') : ''}" id="principal">
       ${titulo
@@ -179,7 +181,7 @@ export function pagina({
     </main>
   </div>
 
-  <nav class="barra-inferior" aria-label="Secciones principales">
+  ${usuario ? html`<nav class="barra-inferior" aria-label="Secciones principales">
     ${barra.map(
       (item) => html`
         <a class="barra-inferior__enlace${enBarra(item) ? crudo(' es-activa') : ''}" href="${item.href}">
@@ -187,7 +189,7 @@ export function pagina({
           <small>${item.texto}</small>
         </a>`,
     )}
-  </nav>
+  </nav>` : ''}
 
   <script src="/app.js" defer></script>
 </body>

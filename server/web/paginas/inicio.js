@@ -11,31 +11,6 @@ export function render({ usuario, csrf, avisos, datos }) {
       ? ui.aviso('Tu rol es de consulta: ves todo el ciclo y no modificás registros.', { tono: 'info' })
       : ''}
 
-    ${ui.tarjeta({
-      titulo: 'Indicadores del ciclo 2026/2027',
-      subtitulo: 'Cada número abre los registros que lo componen.',
-      cuerpo: html`
-        <div class="kpis">
-          ${ui.kpi({ titulo: 'Clubes del ciclo', valor: i.clubesDelCiclo, href: '/indicadores/clubes', ayuda: 'Clubes únicos con plan activo' })}
-          ${ui.kpi({ titulo: 'Confirmados', valor: i.confirmados, href: '/indicadores/confirmados', tono: 'exito', ayuda: 'Resultado final validado' })}
-          ${ui.kpi({ titulo: 'Retención', valor: ui.porcentaje(i.retencion), ayuda: i.clubesDelCiclo === 0 ? 'Sin clubes en el ciclo' : `${i.confirmados} de ${i.clubesDelCiclo}` })}
-          ${ui.kpi({ titulo: 'Actas por revisar', valor: i.actasPorRevisar, href: '/indicadores/actas', tono: i.actasPorRevisar ? 'aviso' : 'neutro' })}
-          ${ui.kpi({ titulo: 'Tareas vencidas', valor: i.tareasVencidas, href: '/indicadores/vencidas', tono: i.tareasVencidas ? 'alerta' : 'neutro' })}
-          ${ui.kpi({ titulo: 'Reconfirmaciones abiertas', valor: i.reconfirmacionesAbiertas, href: '/indicadores/reconfirmaciones' })}
-          ${i.conflictos > 0
-            ? ui.kpi({ titulo: 'Conflictos de datos', valor: i.conflictos, href: '/indicadores/conflictos', tono: 'alerta', ayuda: 'Bloquean confirmar y cerrar' })
-            : ''}
-        </div>
-        <div class="separador"></div>
-        <div class="pila pila--chica">
-          <p class="menor">
-            Condicional (${i.condicionales}) y Sin respuesta (${i.sinRespuesta}) siguen abiertas:
-            no cuentan como confirmación ni como baja. No continúa: ${i.noContinuan}.
-          </p>
-          ${tirasResumen(i.tiras)}
-        </div>`,
-    })}
-
     ${datos.reunionesSinMarcar.length === 0
       ? ''
       : ui.tarjeta({
@@ -144,11 +119,36 @@ export function render({ usuario, csrf, avisos, datos }) {
                   </li>`,
               )}
             </ul>`,
+    })}
+
+    ${ui.tarjeta({
+      titulo: 'Indicadores del ciclo 2026/2027',
+      subtitulo: 'Cada número abre los registros que lo componen.',
+      cuerpo: html`
+        <div class="kpis">
+          ${ui.kpi({ titulo: 'Clubes del ciclo', valor: i.clubesDelCiclo, href: '/indicadores/clubes', ayuda: 'Clubes únicos con plan activo' })}
+          ${ui.kpi({ titulo: 'Confirmados', valor: i.confirmados, href: '/indicadores/confirmados', tono: 'exito', ayuda: 'Resultado final validado' })}
+          ${ui.kpi({ titulo: 'Retención', valor: ui.porcentaje(i.retencion), ayuda: i.clubesDelCiclo === 0 ? 'Sin clubes en el ciclo' : `${i.confirmados} de ${i.clubesDelCiclo}` })}
+          ${ui.kpi({ titulo: 'Actas por revisar', valor: i.actasPorRevisar, href: '/indicadores/actas', tono: i.actasPorRevisar ? 'aviso' : 'neutro' })}
+          ${ui.kpi({ titulo: 'Tareas vencidas', valor: i.tareasVencidas, href: '/indicadores/vencidas', tono: i.tareasVencidas ? 'alerta' : 'neutro' })}
+          ${ui.kpi({ titulo: 'Reconfirmaciones abiertas', valor: i.reconfirmacionesAbiertas, href: '/indicadores/reconfirmaciones' })}
+          ${i.conflictos > 0
+            ? ui.kpi({ titulo: 'Conflictos de datos', valor: i.conflictos, href: '/indicadores/conflictos', tono: 'alerta', ayuda: 'Bloquean confirmar y cerrar' })
+            : ''}
+        </div>
+        <div class="separador"></div>
+        <div class="pila pila--chica">
+          <p class="menor">
+            Condicional (${i.condicionales}) y Sin respuesta (${i.sinRespuesta}) siguen abiertas:
+            no cuentan como confirmación ni como baja. No continúa: ${i.noContinuan}.
+          </p>
+          ${tirasResumen(i.tiras)}
+        </div>`,
     })}`;
 
   return pagina({
     titulo: 'Inicio',
-    subtitulo: 'Reuniones, acuerdos y reconfirmación de clubes para 2027.',
+    subtitulo: 'Primero lo que está pendiente; los números del ciclo están al final.',
     ruta: '/',
     usuario,
     csrf,
@@ -206,7 +206,7 @@ function tirasResumen(t) {
 
   return html`
     ${ui.tabla({
-      clase: 'tabla--compacta tabla--numeros comparacion',
+      clase: 'tabla--compacta tabla--numeros comparacion tabla--angosta',
       columnas: ['Tiras del ciclo', 'Total', 'Cobertura'],
       filas,
     })}

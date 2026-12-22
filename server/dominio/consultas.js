@@ -351,7 +351,7 @@ export function historialDeClub(clubId, limite = 60) {
   );
 }
 
-export function historialGeneral({ limite = 200, tipo = '', planId = null } = {}) {
+export function historialGeneral({ limite = 200, desde = 0, tipo = '', planId = null } = {}) {
   return todos(
     `SELECT h.*, u.nombre AS actor_nombre, c.nombre AS club_nombre, c.id AS club_id
      FROM historial h
@@ -359,14 +359,19 @@ export function historialGeneral({ limite = 200, tipo = '', planId = null } = {}
      LEFT JOIN plan p ON p.id = h.plan_id
      LEFT JOIN club c ON c.id = p.club_id
      WHERE (? = '' OR h.tipo = ?) AND (? IS NULL OR h.plan_id = ?)
-     ORDER BY h.ocurrido_en DESC
-     LIMIT ?`,
+     ORDER BY h.ocurrido_en DESC, h.id
+     LIMIT ? OFFSET ?`,
     tipo,
     tipo,
     planId,
     planId,
     limite,
+    desde,
   );
+}
+
+export function contarHistorial({ tipo = '' } = {}) {
+  return uno("SELECT COUNT(*) AS n FROM historial WHERE ? = '' OR tipo = ?", tipo, tipo).n;
 }
 
 export function tiposDeEvento() {

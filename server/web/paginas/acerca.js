@@ -4,11 +4,11 @@ import { pagina } from '../layout.js';
 
 export function render({ usuario, csrf, avisos, datos }) {
   const contenido = html`
-    <div class="cinta-demo">
-      Esta instalación trabaja con los <strong>clubes reales de la planilla de venta</strong>. No hay
-      publicación, ni invitaciones, ni envíos de ningún tipo: nada se comparte con los clubes, y
-      los enlaces de acceso del equipo los reparte Dirección a mano.
-    </div>
+    ${ui.aviso(
+      html`Esta aplicación trabaja con los clubes reales de la planilla de venta y es solo para el
+        equipo: los clubes no entran. No manda correos ni mensajes a nadie.`,
+      { tono: 'info' },
+    )}
 
     ${ui.tarjeta({
       titulo: 'Arquitectura',
@@ -17,7 +17,7 @@ export function render({ usuario, csrf, avisos, datos }) {
           ${ui.dato('Servidor', 'Node.js sin dependencias externas (módulos node:http y node:sqlite)')}
           ${ui.dato('Base de datos', datos.rutaBase ? html`SQLite en un archivo propio: <span class="mono">${datos.rutaBase}</span>` : 'SQLite en Cloudflare (Durable Object), con 30 días para volver atrás')}
           ${ui.dato('Interfaz', 'HTML generado en el servidor, responsive, funciona sin JavaScript')}
-          ${ui.dato('Dependencia de Google', 'Ninguna. No usa Sheets, AppSheet ni servicios de terceros')}
+          ${ui.dato('Servicios de terceros', 'Solo el ingreso con Google, que es opcional. No usa Sheets ni AppSheet')}
         `)}
         <p class="menor">
           Toda la lógica de negocio corre en el servidor. Las restricciones de integridad
@@ -32,7 +32,9 @@ export function render({ usuario, csrf, avisos, datos }) {
       cuerpo: html`
         <ul>
           <li><strong>Circuito completo:</strong> club → plan 2027 → disciplinas y tiras → reunión agendada → reunión realizada → acta aprobada → compromisos → reconfirmación → cierre del plan.</li>
-          <li><strong>Autorización por rol</strong> aplicada en el servidor en cada operación, no en los botones: Dirección, Ayudante (solo sus actas asignadas y sus propias tareas abiertas) y Consulta (lectura).</li>
+          <li><strong>Calendario anual</strong> de las seis unidades de negocio, con filtros, color por competencia y permisos de carga por unidad.</li>
+          <li><strong>Ingreso con usuario propio:</strong> contraseña, Google o enlace de un solo uso. Quien se registra queda pendiente hasta que Dirección lo aprueba.</li>
+          <li><strong>Autorización por rol</strong> aplicada en el servidor en cada operación, no en los botones: Dirección, Ayudante (solo sus actas asignadas y sus propias tareas abiertas), Consulta (lectura) y Solo calendario.</li>
           <li><strong>Unicidad garantizada por la base:</strong> un plan por club y ciclo, una disciplina por plan, una ficha final por plan, un correo por usuario.</li>
           <li><strong>Relaciones fijas:</strong> la base rechaza mover un plan a otro club, o una reunión, disciplina o ficha a otro plan.</li>
           <li><strong>Cantidades:</strong> enteros de 0 o más; vacío se conserva como desconocido y nunca se convierte en cero; cada cantidad acordada queda atada al acta que la aprobó.</li>
@@ -43,33 +45,29 @@ export function render({ usuario, csrf, avisos, datos }) {
           <li><strong>Resultado final:</strong> confirmar exige contacto, respuesta, evidencia, acta aprobada y todas las cantidades finales. Condicional y Sin respuesta no son confirmación ni baja.</li>
           <li><strong>Ventana 01/01/2027–28/02/2027</strong> con motivo de excepción para registrar un contacto real fuera de ella.</li>
           <li><strong>Indicadores por clubes únicos</strong>, con conflictos de duplicados visibles y excluidos del total confirmado, retención vacía si no hay clubes, y cobertura de cantidades.</li>
-          <li><strong>Exportación propia</strong> en JSON y CSV, más copia directa del archivo de base.</li>
+          <li><strong>Exportación propia</strong> en JSON y CSV, solo para Dirección.</li>
         </ul>`,
     })}
 
     ${ui.tarjeta({
-      titulo: 'Simulado o identificado como demostración',
+      titulo: 'Funciona, con límites',
       cuerpo: html`
         <ul>
           <li>
-            <strong>Entrega del enlace de acceso.</strong> La aplicación no manda correos: el enlace
-            queda en la consola del servidor y en un registro que solo ve quien tiene la máquina, y
-            Dirección se lo pasa a cada uno. Activar envíos por correo es una decisión aparte.
+            <strong>Enlaces de acceso.</strong> La aplicación no manda correos: Dirección genera el
+            enlace en Administración y se lo pasa a cada persona.
           </li>
           <li>
-            <strong>Cifrado del transporte.</strong> La aplicación va por HTTP sin cifrar. En la
-            máquina propia no importa; en una red compartida, el enlace de acceso y la cookie de
-            sesión viajan a la vista. Por eso el servidor escucha solo en esta máquina salvo que se
-            pida lo contrario con <span class="mono">FUTSALA_RED=1</span>.
+            <strong>Evidencias y adjuntos.</strong> Se guardan como enlaces escritos a mano. Los permisos
+            del archivo dependen de dónde esté guardado.
           </li>
-          <li>
-            <strong>Datos.</strong> Los clubes, planes y reuniones de ejemplo son inventados y están
-            marcados como tales. El juego de prueba se recrea con <span class="mono">npm run reiniciar</span>.
-          </li>
-          <li>
-            <strong>Evidencias y adjuntos.</strong> Se guardan como enlaces escritos a mano. Todavía no hay
-            almacenamiento propio de archivos ni permisos sobre ellos.
-          </li>
+          ${datos.rutaBase
+            ? html`<li>
+                <strong>Conexión sin cifrar.</strong> Esta copia corre en una computadora y va por HTTP. En una
+                red compartida, el enlace de acceso y la sesión viajan a la vista. Por eso escucha solo
+                en esta máquina, salvo que se pida lo contrario con <span class="mono">FUTSALA_RED=1</span>.
+              </li>`
+            : ''}
         </ul>`,
     })}
 
@@ -77,13 +75,11 @@ export function render({ usuario, csrf, avisos, datos }) {
       titulo: 'Pendiente',
       cuerpo: html`
         <ul>
-          <li><strong>Autenticación real</strong> y gestión de sesiones, con alta de las personas de FUTSALA.</li>
-          <li><strong>Despliegue</strong> en un servidor accesible, con HTTPS, respaldo automático y restauración probada.</li>
+          <li><strong>Avisos internos</strong> (acta para revisar, agenda del día siguiente, vencimientos, pendientes de reconfirmación, cierre de ventana el 01/03/2027): diseñados, no construidos.</li>
           <li><strong>Almacenamiento de adjuntos</strong> propio, con permisos iguales a los del registro.</li>
-          <li><strong>Avisos internos</strong> (acta para revisar, agenda del día siguiente, vencimientos, pendientes de reconfirmación, cierre de ventana el 01/03/2027): diseñados, no construidos. Sin canal de envío y con los interruptores apagados.</li>
+          <li><strong>Más de una temporada o liga:</strong> hoy los planes y las reuniones son solo del ciclo 2027.</li>
           <li><strong>Catálogo definitivo de disciplinas</strong> y la definición operativa de "tira" que use FUTSALA.</li>
-          <li><strong>Identidad visual</strong> definitiva: la actual es una propuesta sobria, sin logo oficial.</li>
-          <li><strong>Integraciones opcionales</strong> (calendario, archivos): la aplicación funciona sin ellas y no se empezaron.</li>
+          <li><strong>Identidad visual</strong> definitiva.</li>
         </ul>`,
     })}
 
@@ -114,7 +110,7 @@ export function render({ usuario, csrf, avisos, datos }) {
 
   return pagina({
     titulo: 'Estado de la aplicación',
-    subtitulo: 'Qué funciona de verdad, qué es demostración y qué falta.',
+    subtitulo: 'Qué funciona, con qué límites y qué falta.',
     ruta: '/acerca',
     usuario,
     csrf,

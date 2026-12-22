@@ -31,7 +31,7 @@ export function historial({ usuario, csrf, avisos, datos }) {
         </form>`,
     })}
     ${ui.tarjeta({
-      titulo: `${datos.eventos.length} evento(s)`,
+      titulo: `${datos.total} evento(s)`,
       cuerpo:
         datos.eventos.length === 0
           ? ui.vacio('Todavía no hay eventos registrados.')
@@ -57,7 +57,13 @@ export function historial({ usuario, csrf, avisos, datos }) {
                       : ''}
                   </li>`,
               )}
-            </ul>`,
+            </ul>
+            ${ui.paginador({
+              numero: datos.numero,
+              paginas: datos.paginas,
+              nombre: 'Páginas del historial',
+              direccion: (n) => `/historial?${new URLSearchParams({ ...(datos.tipo ? { tipo: datos.tipo } : {}), pagina: n })}`,
+            })}`,
     })}`;
 
   return pagina({
@@ -86,7 +92,12 @@ export function indicador({ usuario, csrf, avisos, datos }) {
   // Las columnas de identificador solo se muestran cuando sirven para abrir el registro.
   const enlazables = ['club_id', 'reunion_id', 'reconfirmacion_id', 'compromiso_id', 'conflicto_id'];
   const columnas =
-    filas.length > 0 ? Object.keys(filas[0]).filter((c) => !c.endsWith('_id') || enlazables.includes(c)) : [];
+    filas.length > 0
+      ? Object.keys(filas[0])
+          .filter((c) => !c.endsWith('_id') || enlazables.includes(c))
+          // Los enlaces van al final: en el teléfono cada tarjeta empieza por el nombre.
+          .sort((a, b) => a.endsWith('_id') - b.endsWith('_id'))
+      : [];
 
   const contenido = html`
     ${ui.aviso(descripcion, { tono: 'info' })}
@@ -96,7 +107,7 @@ export function indicador({ usuario, csrf, avisos, datos }) {
         filas.length === 0
           ? ui.vacio('No hay registros detrás de este número.')
           : ui.tabla({
-              clase: 'tabla--compacta',
+              clase: 'tabla--compacta apilada',
               columnas: columnas.map(encabezado),
               filas: filas.map((fila) =>
                 columnas.map((columna) => celda(columna, fila[columna], fila)),
@@ -421,7 +432,11 @@ export function error({ usuario, csrf, avisos, datos }) {
       cuerpo: html`
         ${parrafos(datos.mensaje)}
         ${datos.ayuda ? ui.aviso(datos.ayuda, { tono: 'info' }) : ''}
-        <div class="acciones-fila">${ui.enlace(datos.volverA || '/', 'Volver', { clase: 'boton' })}</div>`,
+        <div class="acciones-fila">${
+          usuario
+            ? ui.enlace(datos.volverA || '/', 'Volver', { clase: 'boton' })
+            : ui.enlace('/sesion', 'Ir al ingreso', { clase: 'boton' })
+        }</div>`,
     })}`;
   return pagina({ titulo: datos.titulo, ruta: '/', usuario, csrf, avisos, contenido });
 }

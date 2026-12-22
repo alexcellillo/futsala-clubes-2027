@@ -217,7 +217,7 @@ export function render({ usuario, csrf, avisos, datos }) {
         ${compromisos.length === 0
           ? ui.vacio('Todavía no hay compromisos de esta reunión.')
           : ui.tabla({
-              clase: 'tabla--compacta',
+              clase: 'tabla--compacta apilada',
               columnas: ['Compromiso', 'Parte', 'Responsable', 'Vence', 'Estado'],
               filas: compromisos.map((t) => [
                 html`${t.descripcion}${t.resolucion ? html`<br><span class="menor">Resolución: ${t.resolucion}</span>` : ''}`,

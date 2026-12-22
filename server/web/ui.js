@@ -127,6 +127,19 @@ export function tabla({ columnas, filas, vacioTexto = 'No hay registros.', clase
     </div>`;
 }
 
+/** Anterior y siguiente. `direccion` arma el enlace de cada página, con los filtros puestos. */
+export function paginador({ numero, paginas, nombre, direccion }) {
+  if (paginas <= 1) return '';
+  const paso = (n, texto) =>
+    n < 1 || n > paginas ? html`<span></span>` : enlace(direccion(n), texto, { clase: 'boton boton--secundario' });
+  return html`
+    <nav class="paginador" aria-label="${nombre}">
+      ${paso(numero - 1, 'Anterior')}
+      <span class="menor">Página ${numero} de ${paginas}</span>
+      ${paso(numero + 1, 'Siguiente')}
+    </nav>`;
+}
+
 export function enlace(href, texto, { clase = '' } = {}) {
   return html`<a class="${crudo(clase)}" href="${href}">${texto}</a>`;
 }

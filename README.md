@@ -184,7 +184,7 @@ public/              estilos e íconos
 scripts/             seed, importación, exportación y pruebas de aceptación
 ```
 
-## Qué es real, qué es demostración y qué falta
+## Qué funciona, con qué límites y qué falta
 
 La pantalla **Estado de la app** (`/acerca`) dentro de la aplicación mantiene esta
 distinción a la vista de cualquiera que la use. Resumen:
@@ -225,24 +225,23 @@ distinción a la vista de cualquiera que la use. Resumen:
   confirmado, retención vacía sin clubes, cobertura de cantidades.
 - Exportación JSON y CSV, e importación desde el paquete de AppSheet con registro de conflictos.
 
-**Demostración, identificada como tal**
+**Funciona, con límites**
 
-- **Entrega del enlace de acceso.** La aplicación no manda correos. El enlace queda en la
-  consola del servidor y en un registro local, y Dirección se lo pasa a cada uno. Activar
-  envíos es una decisión aparte.
-- **Cifrado del transporte.** Va por HTTP sin cifrar. En la máquina propia no importa; en
-  una red compartida, el enlace y la cookie viajan a la vista.
+- **Entrega del enlace de acceso.** La aplicación no manda correos: Dirección genera el
+  enlace y se lo pasa a cada uno. También se entra con contraseña o con Google.
+- **Cifrado del transporte.** Publicada en Cloudflare va por HTTPS. Una copia local va por
+  HTTP: en una red compartida, el enlace y la cookie viajan a la vista.
 - Evidencias y adjuntos: por ahora son enlaces escritos a mano, sin almacenamiento propio.
 
 **Pendiente**
 
-- Despliegue con HTTPS, respaldo automático y restauración probada.
+- Más de una temporada o liga: los planes y las reuniones son solo del ciclo 2027.
 - Almacenamiento propio de adjuntos con permisos iguales a los del registro.
 - Avisos internos (acta para revisar, agenda, vencimientos, reconfirmación, cierre de
   ventana el 01/03/2027): diseñados, no construidos. No hay canal de envío y los
   interruptores están apagados.
 - Catálogo definitivo de disciplinas y definición operativa de "tira".
-- Identidad visual definitiva: la actual es una propuesta sobria, sin logo oficial.
+- Identidad visual definitiva.
 
 ## Verificación
 

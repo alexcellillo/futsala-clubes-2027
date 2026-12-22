@@ -50,7 +50,7 @@ function tarjetaPersona({ agenda, usuario, csrf }) {
                 ? html`<span class="semana__libre">—</span>`
                 : franjas.map(
                     (f) => html`
-                      <span class="franja">
+                      <span class="horario">
                         ${f.desde}–${f.hasta}
                         ${f.nota ? html`<small>${f.nota}</small>` : ''}
                         ${esPropia
