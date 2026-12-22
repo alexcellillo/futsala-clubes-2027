@@ -127,6 +127,18 @@ ningún compromiso abierto y ningún conflicto de duplicados.
   tiene los datos. No es una puerta trasera: quien puede correrlo ya tiene la base entera
   en su disco.
 
+- **La sesión dura 365 días** (pedido de Alex, 15/12/2026). Quien ya tenía la sesión abierta
+  conserva la de 30 hasta su próximo ingreso. Si alguien pierde el teléfono hay que
+  desactivarlo en Administración: queda afuera en el pedido siguiente.
+
+## En el teléfono
+
+- **La barra tiene seis botones y el último es "Más"**, que lleva a todo lo que en
+  escritorio está en la columna lateral. Tareas pasó ahí porque Inicio ya muestra las propias
+  y las reconfirmaciones se usan a diario en enero y febrero.
+- **Los clubes se muestran de a 20 y lo pendiente va primero**: conflicto de datos, tarea
+  vencida, reunión pasada sin marcar o acta sin aprobar. A igualdad, por prioridad.
+
 ## Flujo de aprobaciones y reaperturas
 
 - Los sellos (`validado_por`, `validado_en`) salen de la sesión y del reloj del servidor,

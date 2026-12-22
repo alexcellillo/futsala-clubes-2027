@@ -1,6 +1,6 @@
 import { uno, todos, ejecutar, enTransaccion } from '../db.js';
 import { nuevoId, exigirDireccion, exigirEscritura } from '../auth.js';
-import { ahora } from '../lib/fechas.js';
+import { ahora, ahoraLocal, hoy } from '../lib/fechas.js';
 import { ErrorNoEncontrado } from '../lib/errores.js';
 import * as v from '../lib/validar.js';
 import { registrar, actualizar } from './registro.js';
@@ -50,6 +50,14 @@ function avanceDe(f) {
   return 'sin-reunion';
 }
 
+/**
+ * Clubes con algo atrasado: un conflicto de datos, una tarea vencida, una reunión que ya pasó
+ * sin marcar o una reunión hecha cuya acta falta aprobar. Van primero en la lista.
+ */
+export function tienePendiente(f) {
+  return f.conflictos > 0 || f.tareas_vencidas > 0 || f.reuniones_sin_marcar > 0 || f.actas_sin_aprobar > 0;
+}
+
 export function listar({
   busqueda = '',
   estado = '',
@@ -74,12 +82,19 @@ export function listar({
             (SELECT count(*) FROM reunion m WHERE m.plan_id = p.id AND m.estado = 'Realizada') AS reuniones_realizadas,
             (SELECT count(*) FROM compromiso k JOIN reunion m2 ON m2.id = k.reunion_id
               WHERE m2.plan_id = p.id AND k.estado IN ('Pendiente','En curso')) AS tareas_abiertas,
+            (SELECT count(*) FROM compromiso k JOIN reunion m3 ON m3.id = k.reunion_id
+              WHERE m3.plan_id = p.id AND k.estado IN ('Pendiente','En curso') AND k.fecha_limite < ?) AS tareas_vencidas,
+            (SELECT count(*) FROM reunion m WHERE m.plan_id = p.id AND m.estado = 'Programada' AND m.fin < ?) AS reuniones_sin_marcar,
+            (SELECT count(*) FROM reunion m WHERE m.plan_id = p.id AND m.estado = 'Realizada'
+              AND m.acta_estado <> 'Validada') AS actas_sin_aprobar,
             (SELECT count(*) FROM conflicto f WHERE f.plan_id = p.id AND f.estado = 'Abierto') AS conflictos
      FROM club c
      LEFT JOIN plan p ON p.club_id = c.id AND p.anio_objetivo = ?
      LEFT JOIN usuario u ON u.id = c.responsable_id
      LEFT JOIN reconfirmacion r ON r.plan_id = p.id
      ORDER BY c.nombre`,
+    hoy(),
+    ahoraLocal(),
     anioObjetivo,
   );
 
@@ -92,10 +107,13 @@ export function listar({
     .filter((f) =>
       responsable === 'ninguno' ? !f.responsable_id : responsable ? f.responsable_id === responsable : true,
     )
-    .sort((a, b) =>
+    .sort((a, b) => {
       // Por prioridad: 1 absoluta primero; sin prioridad al final; a igual prioridad, por nombre.
-      orden === 'prioridad' ? (Number(a.prioridad) || 9) - (Number(b.prioridad) || 9) : 0,
-    );
+      const porPrioridad = (Number(a.prioridad) || 9) - (Number(b.prioridad) || 9);
+      if (orden === 'prioridad') return porPrioridad;
+      if (orden === 'pendiente') return Number(tienePendiente(b)) - Number(tienePendiente(a)) || porPrioridad;
+      return 0;
+    });
 }
 
 /** Clubes con nombre parecido: aviso, no bloqueo. Los homónimos son posibles. */

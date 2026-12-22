@@ -1993,7 +1993,7 @@ ok('En esta máquina no manda a esperar a Dirección', !/Dirección te lo pasa/.
 ok('Publicada, Dirección sigue siendo quien lo pasa', /Dirección te lo pasa/.test(entrega.comoLlega({ FUTSALA_PUBLICO: '1' })));
 ok('Publicada, no muestra dónde está el registro', !entrega.comoLlega({ FUTSALA_PUBLICO: '1' }).includes(entrega.REGISTRO));
 
-seccion('23. La sesión dura 30 días, y lo controla el servidor');
+seccion('23. La sesión dura 365 días, y lo controla el servidor');
 
 {
   const auth = await import('../server/auth.js');
@@ -2010,10 +2010,10 @@ seccion('23. La sesión dura 30 días, y lo controla el servidor');
     }
   };
 
-  ok('El navegador la guarda 30 días', auth.cookieSesion(alguien.id).includes(`Max-Age=${60 * 60 * 24 * 30}`));
+  ok('El navegador la guarda 365 días', auth.cookieSesion(alguien.id).includes(`Max-Age=${60 * 60 * 24 * 365}`));
   ok('Recién firmada, entra', conCookie(auth.cookieSesion(alguien.id))?.id === alguien.id);
-  ok('A los 29 días todavía entra', conCookie(firmadaHace(29))?.id === alguien.id);
-  ok('A los 31 días no entra, aunque el navegador la siga mandando', conCookie(firmadaHace(31)) === null);
+  ok('A los 364 días todavía entra', conCookie(firmadaHace(364))?.id === alguien.id);
+  ok('A los 366 días no entra, aunque el navegador la siga mandando', conCookie(firmadaHace(366)) === null);
   ok('Con fecha futura no entra', conCookie(firmadaHace(-1)) === null);
   const cuerpoFalso = valorDe(auth.cookieSesion(alguien.id)).split('.');
   cuerpoFalso[1] = String(Date.now() + 1);
@@ -2212,6 +2212,57 @@ seccion('25. Lo que hacía falta para el uso diario');
     'Queda en el historial quién cargó el contacto',
     uno("SELECT count(*) AS n FROM historial WHERE tipo = 'club.contacto' AND actor_id = ?", colab.id).n === 1,
   );
+}
+
+// --- 25 bis. Uso en el teléfono ---------------------------------------------------
+
+seccion('25 bis. Menú del teléfono y lista de clubes en páginas');
+{
+  const { atender } = await import('../server/aplicacion.js');
+  const auth = await import('../server/auth.js');
+  const pedir = async (ruta, usuario) =>
+    atender({
+      req: {
+        method: 'GET',
+        headers: { host: 'localhost', cookie: auth.cookieSesion(usuario.id).split(';')[0] },
+        socket: { remoteAddress: '127.0.0.1' },
+      },
+      url: new URL(`http://localhost${ruta}`),
+      leerCuerpo: async () => '',
+    });
+  const barraDe = (r) => String(r.cuerpo).split('class="barra-inferior"')[1];
+  const deDireccion = usuarios.crear(dir1, { nombre: 'Dirección del teléfono', email: 'tel@example.invalid', rol: 'Direccion', activo: '1' });
+  const deConsulta = usuarios.crear(dir1, { nombre: 'Consulta del teléfono', email: 'telc@example.invalid', rol: 'Consulta', activo: '1' });
+  const soloCal = usuarios.crear(dir1, { nombre: 'Calendario del teléfono', email: 'telcal@example.invalid', rol: 'Calendario', activo: '1' });
+
+  const mas = await pedir('/mas', deDireccion);
+  ok(
+    '"Más" lleva a todo lo que no entra en la barra',
+    mas.estado === 200 &&
+      ['/compromisos', '/disponibilidad', '/historial', '/admin', '/exportar', '/acerca', '/cuenta'].every((h) =>
+        String(mas.cuerpo).includes(`class="item item--menu" href="${h}"`),
+      ),
+  );
+  ok('La exportación no se le ofrece a Consulta', !String((await pedir('/mas', deConsulta)).cuerpo).includes('item--menu" href="/exportar"'));
+  ok('La barra tiene seis botones', (barraDe(mas).match(/barra-inferior__enlace/g) || []).length === 6);
+  ok('"Más" queda marcado en Administración', /es-activa" href="\/mas"/.test(barraDe(await pedir('/admin', deDireccion))));
+  const calendario = await pedir('/calendario', soloCal);
+  ok('Quien solo ve el calendario no tiene "Más" y sí Mi cuenta', !barraDe(calendario).includes('/mas') && barraDe(calendario).includes('/cuenta'));
+  ok('Ni lo abre escribiendo la dirección', !String((await pedir('/mas', soloCal)).cuerpo).includes('item--menu'));
+
+  for (let i = 1; i <= 45; i += 1) clubes.crear(dir1, { nombre: `Paginado ${String(i).padStart(2, '0')}`, prioridad: '3' });
+  const nombres = (r) => [...String(r.cuerpo).matchAll(/Paginado \d\d/g)].map((m) => m[0]);
+  const paginas = [];
+  for (const n of [1, 2, 3]) paginas.push(nombres(await pedir(`/clubes?q=paginado&orden=nombre&pagina=${n}`, deDireccion)));
+  ok('La lista se parte de a 20', paginas.map((p) => p.length).join() === '20,20,5');
+  ok('Entre las páginas están todos, sin repetir', new Set(paginas.flat()).size === 45);
+  const segunda = String((await pedir('/clubes?q=paginado&orden=nombre&pagina=2', deDireccion)).cuerpo);
+  ok('Cambiar de página conserva los filtros', /q=paginado[^"]*orden=nombre[^"]*pagina=3/.test(segunda));
+  ok('Una página que no existe muestra la última', nombres(await pedir('/clubes?q=paginado&pagina=99', deDireccion)).length === 5);
+  ok('Una página mal escrita muestra la primera', nombres(await pedir('/clubes?q=paginado&pagina=-x', deDireccion)).length === 20);
+
+  const porPendiente = clubes.listar({ orden: 'pendiente' }).map(clubes.tienePendiente);
+  ok('Lo pendiente va primero', porPendiente.includes(true) && porPendiente.lastIndexOf(true) < porPendiente.indexOf(false));
 }
 
 // --- 26. Calendario anual y acceso recortado --------------------------------

@@ -402,6 +402,14 @@ export function porcentaje(valor) {
   return html`${Math.round(valor * 100)} %`;
 }
 
+/**
+ * En el teléfono los filtros arrancan plegados detrás de esta casilla y en escritorio están
+ * siempre a la vista (.filtros en estilos.css). Sin nombre, no viaja con el formulario.
+ */
+export function abrirFiltros({ abierto = false, texto = 'Más filtros' } = {}) {
+  return html`<label class="filtros__abrir"><input type="checkbox" ${crudo(abierto ? 'checked' : '')}> ${texto}</label>`;
+}
+
 export function detalleAbrible({ titulo, cuerpo, abierto = false, clase = '' }) {
   return html`
     <details class="plegable ${crudo(clase)}" ${crudo(abierto ? 'open' : '')}>

@@ -31,7 +31,8 @@ const PRINCIPALES = [
   { href: '/clubes', texto: 'Clubes', icono: ESCUDO },
   { href: '/agenda', texto: 'Agenda', icono: CALENDARIO },
   { href: '/calendario', texto: 'Calendario', icono: ANUAL },
-  { href: '/compromisos', texto: 'Tareas', icono: '✓' },
+  // En la barra del teléfono entran seis: Tareas pasa a "Más" (Inicio ya muestra las propias).
+  { href: '/compromisos', texto: 'Tareas', icono: '✓', fueraDeBarra: true },
   { href: '/reconfirmacion', texto: 'Reconfirmar', icono: '↻' },
 ];
 
@@ -43,12 +44,22 @@ const SECUNDARIAS = [
   { href: '/acerca', texto: 'Estado de la app' },
 ];
 
+const MAS = { href: '/mas', texto: 'Más', icono: '⋯' };
+
 /** Cada uno ve en el menú solo lo que puede abrir. El permiso está en el servidor. */
-function menuDe(usuario) {
+export function menuDe(usuario) {
   if (soloCalendario(usuario)) {
-    return { principales: PRINCIPALES.filter((i) => i.href === '/calendario'), secundarias: [{ href: '/cuenta', texto: 'Mi cuenta' }] };
+    const principales = PRINCIPALES.filter((i) => i.href === '/calendario');
+    const secundarias = [{ href: '/cuenta', texto: 'Mi cuenta' }];
+    return { principales, secundarias, barra: [...principales, { ...secundarias[0], icono: '◯' }], deMas: [] };
   }
-  return { principales: PRINCIPALES, secundarias: SECUNDARIAS.filter((i) => !i.soloDireccion || esDireccion(usuario)) };
+  const secundarias = SECUNDARIAS.filter((i) => !i.soloDireccion || esDireccion(usuario));
+  return {
+    principales: PRINCIPALES,
+    secundarias,
+    barra: [...PRINCIPALES.filter((i) => !i.fueraDeBarra), MAS],
+    deMas: [...PRINCIPALES.filter((i) => i.fueraDeBarra), ...secundarias, { href: '/cuenta', texto: 'Mi cuenta' }],
+  };
 }
 
 function activa(ruta, href) {
@@ -66,7 +77,7 @@ const MARCA = html`
 
 /**
  * Cascarón de la aplicación. En escritorio hay columna lateral; en teléfono,
- * barra inferior con las cinco pantallas principales.
+ * barra inferior con las pantallas de todos los días y "Más" para llegar al resto.
  */
 export function pagina({
   titulo,
@@ -79,7 +90,9 @@ export function pagina({
   acciones = null,
   anchoCompleto = false,
 }) {
-  const { principales, secundarias } = menuDe(usuario);
+  const { principales, secundarias, barra, deMas } = menuDe(usuario);
+  // "Más" queda marcado mientras se está en cualquiera de las pantallas que contiene.
+  const enBarra = (item) => activa(ruta, item.href) || (item === MAS && deMas.some((i) => activa(ruta, i.href)));
   const cuerpo = html`<!doctype html>
 <html lang="es-AR">
 <head>
@@ -167,9 +180,9 @@ export function pagina({
   </div>
 
   <nav class="barra-inferior" aria-label="Secciones principales">
-    ${principales.map(
+    ${barra.map(
       (item) => html`
-        <a class="barra-inferior__enlace${activa(ruta, item.href) ? crudo(' es-activa') : ''}" href="${item.href}">
+        <a class="barra-inferior__enlace${enBarra(item) ? crudo(' es-activa') : ''}" href="${item.href}">
           <span aria-hidden="true">${item.icono}</span>
           <small>${item.texto}</small>
         </a>`,

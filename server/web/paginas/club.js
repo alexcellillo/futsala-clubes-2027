@@ -232,7 +232,7 @@ function tarjetaTiras({ csrf, datos, esDireccion }) {
     subtitulo: 'El ciclo entero en una fila: 2026 y 2027 son la planilla de venta tal cual, Acordado sale del acta de cada reunión y Final lo reconfirma el club.',
     cuerpo: html`
       ${ui.tabla({
-        clase: 'tabla--numeros comparacion',
+        clase: 'tabla--numeros comparacion apilada',
         columnas: ['Disciplina', '2026', '2027', 'Acordado', 'Final'],
         filas: detalles.length > 0 ? [...filas, totales] : [],
         vacioTexto: 'Todavía no hay disciplinas cargadas.',
@@ -506,7 +506,7 @@ function tarjetaCompromisos({ datos }) {
       ${datos.compromisos.length === 0
         ? ui.vacio('No hay compromisos registrados.')
         : ui.tabla({
-            clase: 'tabla--compacta',
+            clase: 'tabla--compacta apilada',
             columnas: ['Compromiso', 'Parte', 'Responsable', 'Vence', 'Estado'],
             filas: [...abiertos, ...resueltos].map((t) => [
               html`${ui.enlace(`/reuniones/${t.reunion_id}#compromisos`, t.descripcion)}${
@@ -703,7 +703,7 @@ function tarjetaHistorial(historial) {
         ? ui.vacio('Todavía no hay eventos registrados para este club.')
         : html`
             ${ui.tabla({
-              clase: 'tabla--compacta',
+              clase: 'tabla--compacta apilada',
               columnas: ['Cuándo', 'Qué pasó', 'Quién', 'Motivo'],
               filas: historial.slice(0, 25).map((h) => [
                 ui.fechaHora(h.ocurrido_en),
