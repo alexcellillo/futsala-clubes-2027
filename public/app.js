@@ -6,12 +6,68 @@
 // no y la acción se cancela sin decir nada: parece que el botón no funciona.
 document.addEventListener('submit', (evento) => {
   const formulario = evento.target;
-  if (formulario.dataset.confirmado === 'si') return;
+  if (formulario.dataset.confirmado === 'si') return recordarEnvio(formulario);
   const boton = evento.submitter;
-  const mensaje = boton?.dataset.confirmar || formulario.dataset.confirmar;
-  if (!mensaje) return;
+  const mensaje = [avisoSinGuardar(formulario), boton?.dataset.confirmar || formulario.dataset.confirmar]
+    .filter(Boolean)
+    .join(' ');
+  if (!mensaje) return recordarEnvio(formulario);
   evento.preventDefault();
   pedirConfirmacion(formulario, mensaje, boton);
+});
+
+// --- No perder lo escrito ------------------------------------------------------
+// Una pantalla tiene varios formularios y cada botón guarda solo el suyo. Si en otro quedó
+// algo sin guardar, se avisa antes de irse.
+const comoVino = new Map();
+const contenidoDe = (formulario) =>
+  JSON.stringify([...new FormData(formulario)].filter(([, valor]) => typeof valor === 'string'));
+const conservables = () => [...document.querySelectorAll('main form[method="post"]')];
+
+function avisoSinGuardar(enviado) {
+  const pendientes = [...comoVino].filter(([f, antes]) => f !== enviado && f.isConnected && contenidoDe(f) !== antes);
+  if (pendientes.length === 0) return '';
+  const donde = pendientes.map(([f]) => f.closest('.tarjeta')?.querySelector('h2')?.textContent.trim()).filter(Boolean);
+  return `Hay cambios sin guardar${donde.length > 0 ? ` en ${[...new Set(donde)].join(' y ')}` : ''}. Si seguís, se pierden.`;
+}
+
+// Si el servidor rechaza lo enviado, vuelve a la misma pantalla con el motivo. Lo escrito se
+// guarda en esta pestaña mientras viaja y se repone en su formulario.
+const CLAVE_ENVIO = 'futsala_envio';
+function recordarEnvio(formulario) {
+  if (!comoVino.has(formulario) || formulario.querySelector('input[type="password"]')) return;
+  try {
+    const campos = [...new FormData(formulario)].filter(([n, valor]) => typeof valor === 'string' && n !== 'csrf' && n !== 'version');
+    sessionStorage.setItem(CLAVE_ENVIO, JSON.stringify({ accion: formulario.getAttribute('action'), campos }));
+  } catch {
+    // Sin almacenamiento en el navegador, el envío sigue igual.
+  }
+}
+
+function reponerEnvio() {
+  let envio;
+  try {
+    envio = JSON.parse(sessionStorage.getItem(CLAVE_ENVIO));
+    sessionStorage.removeItem(CLAVE_ENVIO);
+  } catch {
+    return;
+  }
+  if (!envio || !document.querySelector('.franja[data-error]')) return;
+  const formulario = conservables().find((f) => f.getAttribute('action') === envio.accion);
+  if (!formulario) return;
+  for (const campo of formulario.elements) {
+    if (!campo.name || campo.type === 'hidden' || campo.type === 'submit') continue;
+    const valores = envio.campos.filter(([n]) => n === campo.name).map(([, valor]) => valor);
+    if (campo.type === 'checkbox' || campo.type === 'radio') campo.checked = valores.includes(campo.value);
+    else if (valores.length > 0) campo.value = valores[0];
+  }
+  formulario.closest('details')?.setAttribute('open', '');
+}
+
+// Al final de este archivo: otros arreglos de más abajo activan o desactivan campos.
+queueMicrotask(() => {
+  for (const formulario of conservables()) comoVino.set(formulario, contenidoDe(formulario));
+  reponerEnvio();
 });
 
 function pedirConfirmacion(formulario, mensaje, boton) {
@@ -81,6 +137,16 @@ if (buscador) {
 if (location.hash) {
   const destino = document.querySelector(location.hash);
   if (destino && destino.tagName === 'DETAILS') destino.open = true;
+  // Al volver a una sección, el aviso de lo guardado quedaría arriba, fuera de la pantalla.
+  const avisos = document.querySelectorAll('main > .franja');
+  if (destino && avisos.length > 0) {
+    destino.before(...avisos);
+    // El navegador va solo hasta la sección: se le pide que frene antes, con el aviso a la vista.
+    const alto = destino.getBoundingClientRect().top - avisos[0].getBoundingClientRect().top;
+    const barra = document.querySelector('header')?.offsetHeight || 0;
+    destino.style.scrollMarginTop = `${Math.ceil(alto + barra + 12)}px`;
+    destino.scrollIntoView();
+  }
 }
 
 // Listas que filtran apenas se elige una opción.

@@ -54,6 +54,32 @@ export function entrada({ usuario, csrf, avisos, datos }) {
   });
 }
 
+/** Primer paso para agendar en Futsala: elegir el club. */
+export function elegirClub({ usuario, csrf, avisos, datos }) {
+  return pagina({
+    titulo: 'Reunión de Futsala',
+    subtitulo: 'Elegí el club y seguí en su ficha.',
+    ruta: '/agenda',
+    usuario,
+    csrf,
+    avisos,
+    acciones: ui.enlace('/agenda?liga=futsala', 'Volver a la agenda', { clase: 'boton boton--texto' }),
+    contenido: ui.tarjeta({
+      titulo: 'Agendar',
+      cuerpo: html`<form method="get" action="/reuniones/nueva" class="formulario">
+        ${ui.seleccion({
+          nombre: 'club',
+          etiqueta: 'Club',
+          opciones: datos.clubes.map((c) => ({ valor: c.id, texto: c.nombre })),
+          vacioTexto: 'Elegí el club',
+          obligatorio: true,
+        })}
+        <div>${ui.boton('Seguir')}</div>
+      </form>`,
+    }),
+  });
+}
+
 /** Los rangos que se eligen con un clic. El servidor los resuelve a fechas concretas. */
 const RANGOS = [
   { valor: '', texto: 'Todo' },
@@ -99,9 +125,7 @@ export function render({ usuario, csrf, avisos, datos }) {
             hayFiltros(datos) ? 'Ninguna reunión entra en este filtro.' : 'No hay reuniones todavía.',
             hayFiltros(datos)
               ? 'Probá con "Todo" arriba, o limpiá los filtros.'
-              : deBafi
-                ? 'Usá "Agendar reunión" para cargar la primera.'
-                : 'Se agendan desde la ficha de cada club.',
+              : 'Usá "Agendar reunión" para cargar la primera.',
           ),
         })
       : grupos.map((grupo) =>
@@ -119,7 +143,7 @@ export function render({ usuario, csrf, avisos, datos }) {
     titulo: deBafi ? 'Agenda de BAFI' : 'Agenda de Futsala',
     subtitulo: 'Encuentros con los clubes del ciclo.',
     acciones:
-      deBafi && puedeEscribir(usuario) ? ui.enlace('/bafi/reuniones/nueva', 'Agendar reunión', { clase: 'boton' }) : null,
+      puedeEscribir(usuario) ? ui.enlace(deBafi ? '/bafi/reuniones/nueva' : '/reuniones/nueva', 'Agendar reunión', { clase: 'boton' }) : null,
     ruta: '/agenda',
     usuario,
     csrf,

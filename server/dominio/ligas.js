@@ -40,7 +40,7 @@ export function ofrecidasEn(agenda, reunionId) {
   return todos(`${VIGENTES} AND cl.${AGENDAS[agenda].columna} = ?`, reunionId).map((f) => f.liga);
 }
 
-/** Todos los clubes con algo ofrecido o decidido, cada uno con sus ligas. */
+/** Todos los clubes activos, según en qué punto esté la conversación sobre su liga. */
 export function panorama() {
   const porId = new Map();
   for (const fila of todos(`${VIGENTES} ORDER BY cl.creado_en`)) {
@@ -51,6 +51,7 @@ export function panorama() {
   }
   const lista = [...porId.values()].sort((a, b) => a.club_nombre.localeCompare(b.club_nombre, 'es'));
   return {
+    sinOferta: todos('SELECT id, nombre FROM club WHERE activo = 1 ORDER BY nombre').filter((c) => !porId.has(c.id)),
     sinDefinir: lista.filter((c) => c.decididas.length === 0),
     definidos: lista.filter((c) => c.decididas.length > 0),
   };

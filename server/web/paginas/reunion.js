@@ -69,7 +69,7 @@ export function render({ usuario, csrf, avisos, datos }) {
             })
           : ''}
         ${!planAbierto ? ui.aviso('El plan está cerrado: la reunión queda como registro.', { tono: 'info' }) : ''}
-        ${puedeAgendar && planAbierto ? accionesReunion({ csrf, reunion }) : ''}`,
+        ${puedeAgendar && planAbierto ? accionesReunion({ csrf, reunion, puedeEditarActa }) : ''}`,
     })}
 
     ${tarjetaNota({ csrf, reunion, puedeEscribir: puedeAgendar, planAbierto })}
@@ -190,7 +190,15 @@ export function render({ usuario, csrf, avisos, datos }) {
                   ayuda: 'La fecha en que se vuelve a hablar para que el club confirme. Con esta fecha arranca la ficha de reconfirmación.',
                 })}
                 ${acordado({ reunion, disciplinas, editable: true })}
-                ${ui.boton('Guardar acta', { clase: 'boton' })}`,
+                <div class="acciones-fila">
+                  ${ui.boton('Guardar acta', { clase: 'boton' })}
+                  ${reunion.estado === 'Programada'
+                    ? ui.boton('Guardar y marcar como realizada', { clase: 'boton boton--secundario', nombre: 'luego', valor: 'realizada' })
+                    : ''}
+                  ${reunion.estado === 'Realizada' && reunion.acta_estado === 'Borrador'
+                    ? ui.boton('Guardar y enviar a revisión', { clase: 'boton boton--secundario', nombre: 'luego', valor: 'enviar' })
+                    : ''}
+                </div>`,
             })
           : html`
               ${ui.listaDatos(html`
@@ -383,7 +391,7 @@ function acordado({ reunion, disciplinas, editable }) {
       : ''}`;
 }
 
-function accionesReunion({ csrf, reunion }) {
+function accionesReunion({ csrf, reunion, puedeEditarActa }) {
   return html`
     <div class="separador"></div>
     <div class="acciones-fila">
@@ -395,7 +403,10 @@ function accionesReunion({ csrf, reunion }) {
             cuerpo: ui.boton('Programar', { clase: 'boton boton--chico' }),
           })
         : ''}
-      ${reunion.estado === 'Programada'
+      ${reunion.estado === 'Programada' && puedeEditarActa
+        ? ui.enlace('#acta', 'Completar el acta', { clase: 'boton boton--chico' })
+        : ''}
+      ${reunion.estado === 'Programada' && !puedeEditarActa
         ? ui.formulario({
             accion: `/reuniones/${reunion.id}/realizada`,
             csrf,

@@ -2828,6 +2828,53 @@ seccion('27. La misma aplicación corre en Cloudflare');
       consultas.historialGeneral({ tipo: 'bafi.creada' }).every((h) => h.club_id === club.id),
   );
 
+  // Guardar el acta y seguir, con un solo botón: lo escrito no se pierde aunque falte algo.
+  const enviar = (usuario, ruta, campos) =>
+    atender({
+      req: {
+        method: 'POST',
+        headers: {
+          host: 'localhost',
+          'content-type': 'application/x-www-form-urlencoded',
+          cookie: auth.cookieSesion(usuario.id).split(';')[0],
+        },
+        socket: { remoteAddress: '127.0.0.1' },
+      },
+      url: new URL(`http://localhost${ruta}`),
+      leerCuerpo: async () => new URLSearchParams({ csrf: auth.tokenCsrf(usuario.id), ...campos }).toString(),
+    });
+  const conBoton = reuniones.crear(dire, plan.id, { fecha: hoy(), hora: '15:00', director1_id: 'dire', acta_responsable_id: 'ayu' });
+  reuniones.programar(dire, conBoton.id);
+  const incompleta = { acta: 'Lo que escribí', luego: 'realizada' };
+  await enviar(ayu, `/reuniones/${conBoton.id}/acta`, incompleta);
+  await enviar(ayu, `/bafi/reuniones/${cruce.id}/acta`, incompleta);
+  const [actaLiga, actaBafi] = [reuniones.conContexto(conBoton.id), bafi.conContexto(cruce.id)];
+  ok(
+    'Si falta un dato para marcarla realizada, lo escrito igual queda guardado',
+    [actaLiga, actaBafi].every((r) => r.acta === 'Lo que escribí' && r.estado === 'Programada'),
+  );
+  const completa = { ...acta, luego: 'realizada' };
+  await enviar(ayu, `/reuniones/${conBoton.id}/acta`, completa);
+  await enviar(ayu, `/bafi/reuniones/${cruce.id}/acta`, completa);
+  ok(
+    'Con todo completo, un solo botón guarda y la marca realizada',
+    reuniones.conContexto(conBoton.id).estado === 'Realizada' && bafi.conContexto(cruce.id).estado === 'Realizada',
+  );
+  await enviar(ayu, `/reuniones/${conBoton.id}/acta`, { ...acta, luego: 'enviar' });
+  ok('Y otro guarda y la envía a revisión', reuniones.conContexto(conBoton.id).acta_estado === 'Para revisar');
+
+  const { sinCambios } = await import('../server/web/cambios.js');
+  ok(
+    'Marcar realizada no figura como "sin cambiar nada"',
+    !consultas.historialGeneral({ tipo: 'bafi.realizada' }).some(sinCambios),
+  );
+  ok('Los clubes sin ninguna oferta también se listan', (() => {
+    const nuevo = clubes.crear(dire, { nombre: 'Club sin charlar', prioridad: '3' });
+    return ligas.panorama().sinOferta.some((c) => c.id === nuevo.id);
+  })());
+  const futura = bafi.crear(dire, { ...datos, fecha: sumarDias(hoy(), 3) });
+  ok('Inicio muestra también las próximas de BAFI', consultas.inicio(dire).proximasReuniones.some((m) => m.id === futura.id && m.liga === 'bafi'));
+
   // Las pantallas, con cada tipo de usuario.
   const abrir = (usuario, ruta) =>
     atender({
@@ -2840,7 +2887,7 @@ seccion('27. La misma aplicación corre en Cloudflare');
       leerCuerpo: async () => '',
     });
   const pantallas = [
-    '/agenda', '/agenda?liga=bafi', '/agenda?liga=futsala', '/ligas', '/historial', `/clubes/${club.id}`,
+    '/', '/agenda', '/agenda?liga=bafi', '/agenda?liga=futsala', '/ligas', '/historial', `/clubes/${club.id}`,
     `/bafi/reuniones/${deBafi.id}`, `/bafi/reuniones/${otra.id}`, `/reuniones/${deFutsala.id}`,
   ];
   for (const usuario of [dire, ayu, mira]) {
@@ -2849,7 +2896,7 @@ seccion('27. La misma aplicación corre en Cloudflare');
     ok(`${usuario.rol} abre todas las pantallas de las dos ligas`, estados.every((e) => e === 200), estados.join());
   }
   const cerradas = [];
-  for (const ruta of [...pantallas, '/bafi/reuniones/nueva']) cerradas.push((await abrir(cal, ruta)).estado, (await abrir(null, ruta)).estado);
+  for (const ruta of [...pantallas, '/bafi/reuniones/nueva', '/reuniones/nueva']) cerradas.push((await abrir(cal, ruta)).estado, (await abrir(null, ruta)).estado);
   ok('Quien solo ve el calendario, o no entró, no abre ninguna', cerradas.every((e) => e === 403 || e === 303), cerradas.join());
   ok('Consulta no ve el alta de BAFI', (await abrir(mira, '/bafi/reuniones/nueva')).estado === 403);
   const entrada = String((await abrir(dire, '/agenda')).cuerpo);

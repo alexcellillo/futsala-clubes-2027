@@ -172,7 +172,7 @@ export function pagina({
         : ''}
       ${avisos.map(
         (item) => html`
-          <div class="franja franja--${crudo(item.tono || 'info')}" role="status">
+          <div class="franja franja--${crudo(item.tono || 'info')}" role="status"${crudo(item.error ? ' data-error' : '')}>
             <span>${item.texto}</span>
             ${item.ayuda ? html`<small>${item.ayuda}</small>` : ''}
           </div>`,

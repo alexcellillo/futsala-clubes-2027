@@ -94,7 +94,7 @@ export const rutas = [
   ['POST', '/bafi/reuniones', crearDeBafi],
   ['GET', '/bafi/reuniones/:id', verReunionDeBafi],
   ['POST', '/bafi/reuniones/:id/agenda', accionDeBafi(bafi.editarAgenda, 'Guardamos la agenda.')],
-  ['POST', '/bafi/reuniones/:id/acta', accionDeBafi(bafi.guardarActa, 'Guardamos el acta.', '#acta')],
+  ['POST', '/bafi/reuniones/:id/acta', guardarActaDeBafi],
   ['POST', '/bafi/reuniones/:id/realizada', accionDeBafi(bafi.marcarRealizada, 'Marcamos la reunión como realizada.')],
   ['POST', '/bafi/reuniones/:id/cancelar', accionDeBafi(bafi.cancelar, 'Cancelamos la reunión. Queda registrada con su motivo.')],
   ['POST', '/bafi/reuniones/:id/ligas', guardarOfrecidas('bafi', '/bafi/reuniones')],
@@ -103,6 +103,7 @@ export const rutas = [
   ['POST', '/disponibilidad/franjas/:id/quitar', quitarFranja],
   ['POST', '/disponibilidad/ausencias', agregarAusencia],
   ['POST', '/disponibilidad/ausencias/:id/quitar', quitarAusencia],
+  ['GET', '/reuniones/nueva', elegirClubParaAgendar],
   ['GET', '/reuniones/:id', verReunion],
   ['POST', '/reuniones/:id/agenda', accionReunion(reuniones.editarAgenda)],
   ['POST', '/reuniones/:id/programar', accionReunion(reuniones.programar)],
@@ -609,6 +610,8 @@ function guardarActa(ctx) {
     const acuerdos = reuniones.guardarAcuerdos(ctx.usuario, ctx.params.id, ctx.cuerpo);
     return { reunion: guardada, cambiadas: acuerdos.cambiadas };
   });
+  const siguiente = seguirConElActa(ctx, { realizada: reuniones.marcarRealizada, enviar: reuniones.enviarActaARevision });
+  if (siguiente) return { redirect: `/reuniones/${reunion.id}#acta`, aviso: siguiente };
   return {
     redirect: `/reuniones/${reunion.id}#acta`,
     aviso: {
@@ -619,6 +622,36 @@ function guardarActa(ctx) {
           ? `Lo acordado quedó registrado en ${cambiadas} disciplina(s) y se ve en la ficha del club.`
           : null,
     },
+  };
+}
+
+/**
+ * Los botones del acta que además hacen algo: primero se guarda lo escrito, siempre, y
+ * después se intenta el paso. Si falta un dato, lo escrito ya quedó guardado.
+ */
+function seguirConElActa(ctx, pasos) {
+  const paso = Object.hasOwn(pasos, ctx.cuerpo.luego || '') ? pasos[ctx.cuerpo.luego] : null;
+  if (!paso) return null;
+  try {
+    paso(ctx.usuario, ctx.params.id);
+  } catch (error) {
+    if (!(error instanceof ErrorNegocio)) throw error;
+    return { tono: 'aviso', texto: `Guardamos lo que escribiste. ${error.message}` };
+  }
+  return {
+    tono: 'exito',
+    texto:
+      ctx.cuerpo.luego === 'enviar'
+        ? 'Guardamos el acta y la enviamos a revisión de Dirección.'
+        : 'Guardamos el acta y marcamos la reunión como realizada.',
+  };
+}
+
+function guardarActaDeBafi(ctx) {
+  const reunion = bafi.guardarActa(ctx.usuario, ctx.params.id, ctx.cuerpo);
+  return {
+    redirect: `/bafi/reuniones/${reunion.id}#acta`,
+    aviso: seguirConElActa(ctx, { realizada: bafi.marcarRealizada }) || { tono: 'exito', texto: 'Guardamos el acta.' },
   };
 }
 
@@ -798,6 +831,20 @@ function verAgenda(ctx) {
         ahora: ahoraLocal(),
         ...listasDeUsuarios(),
       },
+    }),
+  };
+}
+
+/** En Futsala la reunión cuelga del plan del club: acá se elige el club y se sigue en su ficha. */
+function elegirClubParaAgendar(ctx) {
+  soloLectura(ctx);
+  auth.exigirEscritura(ctx.usuario, 'agendar reuniones');
+  const elegido = ctx.query.get('club');
+  if (elegido) return { redirect: `/clubes/${clubes.exigir(elegido).id}#agendar` };
+  return {
+    html: paginaAgenda.elegirClub({
+      ...ctx,
+      datos: { clubes: todos('SELECT id, nombre FROM club WHERE activo = 1 ORDER BY nombre') },
     }),
   };
 }

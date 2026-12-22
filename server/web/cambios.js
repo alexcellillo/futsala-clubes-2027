@@ -89,7 +89,7 @@ export function cambiosDe(evento, personas = new Map()) {
 export function sinCambios(evento) {
   const antes = leer(evento.datos_anteriores);
   const despues = leer(evento.datos_posteriores);
-  if (!antes || !despues) return false;
+  if (!antes || !despues || evento.estado_anterior !== evento.estado_posterior) return false;
   return Object.keys(despues).every((c) => c === 'version' || (c in antes && JSON.stringify(antes[c]) === JSON.stringify(despues[c])));
 }
 

@@ -123,13 +123,7 @@ export function reunion({ usuario, csrf, avisos, datos }) {
           ${abierta && r.estado === 'Programada'
             ? html`<div class="separador"></div>
                 <div class="acciones-fila">
-                  ${ui.formulario({
-                    accion: `${base}/realizada`,
-                    csrf,
-                    version: r.version,
-                    clase: 'en-linea',
-                    cuerpo: ui.boton('Marcar como realizada', { clase: 'boton boton--chico' }),
-                  })}
+                  ${ui.enlace('#acta', 'Completar el acta', { clase: 'boton boton--chico' })}
                   ${ui.detalleAbrible({
                     titulo: 'Cancelar la reunión',
                     cuerpo: ui.formulario({
@@ -167,7 +161,12 @@ export function reunion({ usuario, csrf, avisos, datos }) {
                 ${ui.area({ nombre: 'proximo_paso', etiqueta: 'Próximo paso', valor: r.proximo_paso, filas: 2 })}
                 ${ui.campo({ nombre: 'fecha_recontacto', etiqueta: 'Cuándo volvemos a hablar', tipo: 'date', valor: r.fecha_recontacto })}
                 ${ui.area({ nombre: 'nota', etiqueta: 'Observaciones', valor: r.nota, filas: 2 })}
-                ${ui.boton('Guardar acta')}`,
+                <div class="acciones-fila">
+                  ${ui.boton('Guardar acta')}
+                  ${r.estado === 'Programada'
+                    ? ui.boton('Guardar y marcar como realizada', { clase: 'boton boton--secundario', nombre: 'luego', valor: 'realizada' })
+                    : ''}
+                </div>`,
             })
           : ui.listaDatos(html`
               ${ui.dato('Participantes', parrafos(r.delegados_presentes))}

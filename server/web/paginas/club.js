@@ -446,6 +446,7 @@ function tarjetaReuniones({ csrf, datos, puedeEscribir, usuario }) {
             <div class="separador"></div>
             ${ui.detalleAbrible({
               titulo: 'Agendar reunión',
+              id: 'agendar',
               abierto: reuniones.length === 0,
               cuerpo: ui.formulario({
                 accion: `/planes/${plan.id}/reuniones`,

@@ -61,7 +61,7 @@ export function historial({ usuario, csrf, avisos, datos }) {
                     ${h.motivo ? html`<span class="item__meta">Motivo: ${h.motivo}</span>` : ''}
                     ${detalleDeCambios(cambios)}
                     ${sinCambios(h) ? html`<span class="menor">Se guardó sin cambiar nada.</span>` : ''}
-                    ${h.datos_anteriores && cambios.length === 0 && !sinCambios(h)
+                    ${h.datos_anteriores && h.datos_anteriores !== '{}' && cambios.length === 0 && !sinCambios(h)
                       ? ui.detalleAbrible({
                           titulo: 'Ver copia anterior guardada',
                           cuerpo: html`<pre class="mono texto-largo">${formatearJson(h.datos_anteriores)}</pre>`,

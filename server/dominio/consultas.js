@@ -395,6 +395,15 @@ export function tiposDeEvento() {
 }
 
 /** Contenido del tablero de inicio. */
+/** Las próximas de Futsala junto con las de BAFI, que llevan `liga: 'bafi'`. */
+function conLasDeBafi(deFutsala, ahora) {
+  const deBafi = bafi
+    .agenda({ desde: ahora.slice(0, 10) })
+    .filter((m) => m.estado === 'Programada' && m.fin >= ahora)
+    .map((m) => ({ ...m, liga: 'bafi' }));
+  return [...deFutsala, ...deBafi].sort((a, b) => a.inicio.localeCompare(b.inicio)).slice(0, 8);
+}
+
 export function inicio(usuario) {
   const fecha = hoy();
   const enSieteDias = sumarDias(fecha, 7);
@@ -414,7 +423,7 @@ export function inicio(usuario) {
        ORDER BY m.inicio LIMIT 20`,
       ahora,
     ),
-    proximasReuniones: todos(
+    proximasReuniones: conLasDeBafi(todos(
       `SELECT m.*, c.nombre AS club_nombre, p.club_id, d1.nombre AS director1_nombre,
               d2.nombre AS director2_nombre, ar.nombre AS acta_responsable_nombre
        FROM reunion m JOIN plan p ON p.id = m.plan_id JOIN club c ON c.id = p.club_id
@@ -424,7 +433,7 @@ export function inicio(usuario) {
        WHERE m.estado = 'Programada' AND m.inicio IS NOT NULL AND (m.fin IS NULL OR m.fin >= ?)
        ORDER BY m.inicio LIMIT 8`,
       ahora,
-    ),
+    ), ahora),
     actasPorRevisar: todos(
       `SELECT m.*, c.nombre AS club_nombre, p.club_id, ar.nombre AS acta_responsable_nombre
        FROM reunion m JOIN plan p ON p.id = m.plan_id JOIN club c ON c.id = p.club_id

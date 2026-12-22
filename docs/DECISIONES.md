@@ -252,6 +252,14 @@ Definido por Alex el 21/12/2026: mensual, editable y con filtros por unidad de n
 - `/agenda` sin nada más abre las dos entradas. Con filtros y sin liga abre Futsala, para que
   sigan sirviendo los enlaces guardados.
 
+## No perder lo escrito en un acta
+
+- "Marcar como realizada" y "Enviar a revisión" eran formularios aparte: al tocarlos sin haber
+  guardado, el acta escrita se perdía. Ahora son botones del mismo formulario y **primero se
+  guarda, siempre**; si falta un dato para el paso siguiente, lo escrito ya quedó en la base.
+- Con JavaScript, además, se avisa si otro formulario de la pantalla tiene cambios sin guardar,
+  y si el servidor rechaza un envío, lo escrito se repone en su lugar.
+
 ## Concurrencia
 
 Cada registro lleva `version`. Los formularios de edición la envían y la escritura es

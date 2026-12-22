@@ -93,12 +93,20 @@ export function render({ usuario, csrf, avisos, datos }) {
     acciones: ui.enlace('/agenda', 'Volver a la agenda', { clase: 'boton boton--texto' }),
     contenido: html`
       ${ui.tarjeta({
-        titulo: `Sin definir (${datos.sinDefinir.length})`,
+        titulo: `Con oferta, sin definir (${datos.sinDefinir.length})`,
         cuerpo: tabla(datos.sinDefinir, 'Ningún club con ofertas está sin definir.'),
       })}
       ${ui.tarjeta({
         titulo: `Definidos (${datos.definidos.length})`,
         cuerpo: tabla(datos.definidos, 'Todavía no se definió ninguno.'),
-      })}`,
+      })}
+      ${datos.sinOferta.length > 0
+        ? ui.detalleAbrible({
+            titulo: `Todavía sin ninguna oferta (${datos.sinOferta.length})`,
+            cuerpo: html`<ul class="lista-limpia">
+              ${datos.sinOferta.map((c) => html`<li>${ui.enlace(`/clubes/${c.id}#liga`, c.nombre)}</li>`)}
+            </ul>`,
+          })
+        : ''}`,
   });
 }

@@ -423,9 +423,9 @@ export function abrirFiltros({ abierto = false, texto = 'Más filtros' } = {}) {
   return html`<label class="filtros__abrir"><input type="checkbox" ${crudo(abierto ? 'checked' : '')}> ${texto}</label>`;
 }
 
-export function detalleAbrible({ titulo, cuerpo, abierto = false, clase = '' }) {
+export function detalleAbrible({ titulo, cuerpo, abierto = false, clase = '', id = null }) {
   return html`
-    <details class="plegable ${crudo(clase)}" ${crudo(abierto ? 'open' : '')}>
+    <details${id ? crudo(` id="${escapar(id)}"`) : ''} class="plegable ${crudo(clase)}" ${crudo(abierto ? 'open' : '')}>
       <summary>${titulo}</summary>
       <div class="plegable__cuerpo">${cuerpo}</div>
     </details>`;
