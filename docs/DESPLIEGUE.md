@@ -146,7 +146,8 @@ Registra dos tareas que corren aunque nadie inicie sesión:
 - **FUTSALA servidor**: arranca la aplicación al prender la máquina y la vuelve a
   levantar a los 30 segundos si se cae.
 - **FUTSALA respaldo**: el respaldo diario verificado (23:30; se cambia con
-  `-HoraRespaldo 03:00`).
+  `-HoraRespaldo 03:00`). Si la computadora estaba suspendida, corre al despertar; si todavía
+  no hay internet, reintenta durante unos 20 minutos y lo anota en `respaldos.log`.
 
 Para no esperar a reiniciar: `Start-ScheduledTask -TaskName 'FUTSALA servidor'`.
 
