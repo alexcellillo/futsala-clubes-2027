@@ -1,8 +1,9 @@
-import { todos, uno, enTransaccion, RUTA_DB } from '../db.js';
+import { todos, uno, enTransaccion, RUTA_DB, enLaNube } from '../db.js';
 import * as auth from '../auth.js';
 import { ErrorNegocio, ErrorNoEncontrado, ErrorPermiso } from '../lib/errores.js';
-import { hoy, fechaCorta, lunesDe, domingoDe, sumarDias, mesDe } from '../lib/fechas.js';
+import { hoy, esFecha, fechaCorta, lunesDe, domingoDe, sumarDias, mesDe, ahoraLocal } from '../lib/fechas.js';
 import * as entrega from '../lib/entrega.js';
+import * as ensayo from '../lib/ensayo.js';
 
 import * as usuarios from '../dominio/usuarios.js';
 import * as clubes from '../dominio/clubes.js';
@@ -12,22 +13,34 @@ import * as compromisos from '../dominio/compromisos.js';
 import * as reconfirmaciones from '../dominio/reconfirmaciones.js';
 import * as conflictos from '../dominio/conflictos.js';
 import * as accesos from '../dominio/accesos.js';
+import * as ingreso from '../dominio/ingreso.js';
+import * as firebase from '../lib/firebase.js';
 import * as disponibilidad from '../dominio/disponibilidad.js';
 import * as consultas from '../dominio/consultas.js';
 import * as exportar from '../dominio/exportar.js';
+import * as calendario from '../dominio/calendario.js';
+import * as competencias from '../dominio/competencias.js';
+import * as bafi from '../dominio/bafi.js';
+import * as ligas from '../dominio/ligas.js';
+import { IDS_UNIDADES, nombreUnidad } from '../lib/unidades.js';
 
 import * as paginaInicio from './paginas/inicio.js';
 import * as paginaClubes from './paginas/clubes.js';
 import * as paginaClub from './paginas/club.js';
 import * as paginaAgenda from './paginas/agenda.js';
+import * as paginaCalendario from './paginas/calendario.js';
 import * as paginaReunion from './paginas/reunion.js';
+import * as paginaBafi from './paginas/bafi.js';
+import * as paginaLigas from './paginas/ligas.js';
 import * as paginaCompromisos from './paginas/compromisos.js';
 import * as paginaReconfirmacion from './paginas/reconfirmacion.js';
 import * as paginaAdmin from './paginas/admin.js';
 import * as paginaImprimir from './paginas/imprimir.js';
 import * as paginaDisponibilidad from './paginas/disponibilidad.js';
+import * as paginaMas from './paginas/mas.js';
 import * as paginaAcerca from './paginas/acerca.js';
 import * as varias from './paginas/varias.js';
+import * as paginaIngreso from './paginas/ingreso.js';
 
 const CICLO = consultas.CICLO;
 
@@ -39,13 +52,23 @@ export const rutas = [
   ['GET', '/entrar/:token', verEntrar],
   ['POST', '/entrar', entrar],
   ['POST', '/sesion/salir', salir],
+  ['POST', '/sesion/clave', entrarConClave],
+  ['POST', '/sesion/google', entrarConGoogle],
+  ['POST', '/sesion/ensayo', entrarAEnsayo],
+  ['GET', '/registrarse', verRegistro],
+  ['POST', '/registrarse', registrarse],
+  ['GET', '/cuenta', verCuenta],
+  ['POST', '/cuenta/clave', guardarClave],
+  ['POST', '/cuenta/google', vincularGoogle],
 
   ['GET', '/clubes', verClubes],
   ['POST', '/clubes', crearClub],
   ['GET', '/clubes/:id', verClub],
   ['GET', '/clubes/:id/imprimir', imprimirClub],
   ['POST', '/clubes/:id', editarClub],
+  ['POST', '/clubes/:id/contacto', editarContactoClub],
   ['POST', '/clubes/:id/plan', crearPlan],
+  ['POST', '/clubes/:id/liga', decidirLiga],
 
   ['POST', '/planes/:id/cerrar', accionPlan(planes.cerrar)],
   ['POST', '/planes/:id/archivar', accionPlan(planes.archivar)],
@@ -55,12 +78,32 @@ export const rutas = [
   ['POST', '/planes/:id/reuniones', crearReunion],
   ['POST', '/planes/:id/reconfirmacion', crearReconfirmacion],
 
+  ['GET', '/calendario', verCalendario],
+  ['GET', '/calendario/nuevo', verNuevoEvento],
+  ['POST', '/calendario/revista', cargarRevista],
+  ['POST', '/calendario/eventos', crearEvento],
+  ['GET', '/calendario/eventos/:id', verEvento],
+  ['POST', '/calendario/eventos/:id', accionEvento(calendario.editar, 'Guardamos los cambios')],
+  ['POST', '/calendario/eventos/:id/mover', accionEvento(calendario.mover, 'Movimos la fecha')],
+  ['POST', '/calendario/eventos/:id/cancelar', accionEvento(calendario.cancelar, 'Cancelamos la fecha')],
+  ['POST', '/calendario/eventos/:id/reactivar', accionEvento(calendario.reactivar, 'Reactivamos la fecha como estimativa')],
+
   ['GET', '/agenda', verAgenda],
+  ['GET', '/ligas', verLigas],
+  ['GET', '/bafi/reuniones/nueva', verNuevaDeBafi],
+  ['POST', '/bafi/reuniones', crearDeBafi],
+  ['GET', '/bafi/reuniones/:id', verReunionDeBafi],
+  ['POST', '/bafi/reuniones/:id/agenda', accionDeBafi(bafi.editarAgenda, 'Guardamos la agenda.')],
+  ['POST', '/bafi/reuniones/:id/acta', guardarActaDeBafi],
+  ['POST', '/bafi/reuniones/:id/realizada', accionDeBafi(bafi.marcarRealizada, 'Marcamos la reunión como realizada.')],
+  ['POST', '/bafi/reuniones/:id/cancelar', accionDeBafi(bafi.cancelar, 'Cancelamos la reunión. Queda registrada con su motivo.')],
+  ['POST', '/bafi/reuniones/:id/ligas', guardarOfrecidas('bafi', '/bafi/reuniones')],
   ['GET', '/disponibilidad', verDisponibilidad],
   ['POST', '/disponibilidad/franjas', agregarFranja],
   ['POST', '/disponibilidad/franjas/:id/quitar', quitarFranja],
   ['POST', '/disponibilidad/ausencias', agregarAusencia],
   ['POST', '/disponibilidad/ausencias/:id/quitar', quitarAusencia],
+  ['GET', '/reuniones/nueva', elegirClubParaAgendar],
   ['GET', '/reuniones/:id', verReunion],
   ['POST', '/reuniones/:id/agenda', accionReunion(reuniones.editarAgenda)],
   ['POST', '/reuniones/:id/programar', accionReunion(reuniones.programar)],
@@ -73,6 +116,7 @@ export const rutas = [
   ['POST', '/reuniones/:id/acta/aprobar', accionReunion(reuniones.aprobarActa)],
   ['POST', '/reuniones/:id/acta/reabrir', accionReunion(reuniones.reabrirActa)],
   ['POST', '/reuniones/:id/compromisos', crearCompromiso],
+  ['POST', '/reuniones/:id/ligas', guardarOfrecidas('liga', '/reuniones')],
 
   ['GET', '/compromisos', verCompromisos],
   ['POST', '/compromisos/:id', accionCompromiso(compromisos.editar)],
@@ -98,6 +142,13 @@ export const rutas = [
   ['POST', '/admin/usuarios/:id', cambiarAcceso],
   ['POST', '/admin/usuarios/:id/acceso', generarAcceso],
   ['POST', '/admin/usuarios/:id/acceso/anular', anularAcceso],
+  ['POST', '/admin/solicitudes/:id/aprobar', aprobarSolicitud],
+  ['POST', '/admin/solicitudes/:id/rechazar', rechazarSolicitud],
+  ['POST', '/admin/unidades/:unidad/responsables', agregarResponsable],
+  ['POST', '/admin/unidades/:unidad/responsables/:id/quitar', quitarResponsable],
+  ['POST', '/admin/competencias', crearCompetencia],
+  ['POST', '/admin/competencias/revista', cargarCompetencias],
+  ['POST', '/admin/competencias/:id', editarCompetencia],
   ['POST', '/admin/parametros', guardarParametros],
   ['POST', '/admin/conflictos/:id/resolver', resolverConflicto],
 
@@ -105,6 +156,7 @@ export const rutas = [
   ['GET', '/exportar/json', descargarJson],
   ['GET', '/exportar/csv/:tabla', descargarCsv],
 
+  ['GET', '/mas', verMas],
   ['GET', '/acerca', verAcerca],
 ];
 
@@ -140,11 +192,127 @@ function verInicio(ctx) {
 }
 
 function verSesion(ctx) {
+  const config = firebase.configuracion();
   return {
     html: varias.sesion({
       ...ctx,
-      datos: { minutos: accesos.MINUTOS_VALIDO, comoLlega: entrega.comoLlega() },
+      datos: {
+        minutos: accesos.MINUTOS_VALIDO,
+        comoLlega: entrega.comoLlega(),
+        local: entrega.soloEnEstaMaquina(),
+        firebase: config,
+        personasDeEnsayo: ensayo.personas(ctx.req),
+      },
     }),
+    cookies: desafioGoogle(ctx, config),
+  };
+}
+
+// --- Correo y contraseña, Google, registro y Mi cuenta -----------------------
+
+/** La pantalla que muestra el botón de Google entrega el desafío de un solo uso. */
+function desafioGoogle(ctx, config) {
+  return config ? [firebase.cookieDesafio({ seguro: auth.origenDe(ctx.req).seguro })] : [];
+}
+
+function frenar(ctx) {
+  if (accesos.demasiadosPedidos(procedenciaDe(ctx))) {
+    throw new ErrorNegocio('Demasiados intentos seguidos. Esperá un minuto y volvé a probar.');
+  }
+}
+
+function entrarComo(ctx, usuario, extra = []) {
+  return {
+    redirect: '/',
+    cookies: [auth.cookieSesion(usuario.id, { seguro: auth.origenDe(ctx.req).seguro }), ...extra],
+    aviso: { tono: 'exito', texto: `Entraste como ${usuario.nombre}.` },
+  };
+}
+
+/** Solo existe en el sitio de ensayo, con personas ficticias (ver lib/ensayo.js). */
+function entrarAEnsayo(ctx) {
+  return entrarComo(ctx, ensayo.elegir(ctx.req, ctx.cuerpo.usuario_id));
+}
+
+function entrarConClave(ctx) {
+  frenar(ctx);
+  return entrarComo(ctx, ingreso.ingresarConClave(ctx.cuerpo));
+}
+
+/** Verifica el token de Google y que sea posterior al desafío que entregó esta pantalla. */
+async function identidadGoogle(ctx) {
+  const config = firebase.configuracion();
+  if (!config) throw new ErrorNegocio('El ingreso con Google no está habilitado.');
+  frenar(ctx);
+  const identidad = await firebase.verificarToken(ctx.cuerpo.credencial, config.projectId);
+  if (!identidad || !firebase.desafioCumplido(auth.leerCookies(ctx.req.headers.cookie), identidad)) {
+    throw new ErrorNegocio('No se pudo verificar tu ingreso con Google.', {
+      ayuda: 'Volvé a cargar la pantalla e intentá de nuevo.',
+    });
+  }
+  return identidad;
+}
+
+async function entrarConGoogle(ctx) {
+  const resultado = ingreso.ingresarConGoogle(await identidadGoogle(ctx));
+  if (resultado.pendiente) {
+    return {
+      redirect: '/sesion',
+      cookies: [firebase.cookieDesafioBorrar()],
+      aviso: {
+        tono: 'info',
+        texto: 'Recibimos tu solicitud de acceso.',
+        ayuda: 'Dirección tiene que aprobarla y asignarte un rol. Después entrás con el mismo botón de Google.',
+      },
+    };
+  }
+  return entrarComo(ctx, resultado.usuario, [firebase.cookieDesafioBorrar()]);
+}
+
+function verRegistro(ctx) {
+  if (ctx.usuario) return { redirect: '/cuenta' };
+  const config = firebase.configuracion();
+  return { html: paginaIngreso.registro({ ...ctx, datos: { firebase: config } }), cookies: desafioGoogle(ctx, config) };
+}
+
+function registrarse(ctx) {
+  frenar(ctx);
+  ingreso.registrarse(ctx.cuerpo);
+  return {
+    redirect: '/sesion',
+    aviso: {
+      tono: 'exito',
+      texto: 'Creamos tu cuenta. Queda pendiente hasta que Dirección la apruebe.',
+      ayuda: 'Cuando la aprueben, entrás con tu correo y contraseña.',
+    },
+  };
+}
+
+function verCuenta(ctx) {
+  auth.exigirActivo(ctx.usuario);
+  const config = firebase.configuracion();
+  return {
+    html: paginaIngreso.cuenta({
+      ...ctx,
+      datos: { tieneClave: !!ctx.usuario.clave_hash, tieneGoogle: !!ctx.usuario.google_sub, firebase: config },
+    }),
+    cookies: ctx.usuario.google_sub ? [] : desafioGoogle(ctx, config),
+  };
+}
+
+function guardarClave(ctx) {
+  const tenia = !!ctx.usuario?.clave_hash;
+  ingreso.cambiarClave(ctx.usuario, ctx.cuerpo);
+  return { redirect: '/cuenta', aviso: { tono: 'exito', texto: tenia ? 'Cambiamos tu contraseña.' : 'Creamos tu contraseña.' } };
+}
+
+async function vincularGoogle(ctx) {
+  auth.exigirActivo(ctx.usuario);
+  ingreso.vincularGoogle(ctx.usuario, await identidadGoogle(ctx), ctx.cuerpo.clave);
+  return {
+    redirect: '/cuenta',
+    cookies: [firebase.cookieDesafioBorrar()],
+    aviso: { tono: 'exito', texto: 'Vinculamos tu cuenta Google. Ya podés entrar con el botón de Google.' },
   };
 }
 
@@ -230,17 +398,42 @@ function baseDe(ctx) {
 
 // --- Clubes ------------------------------------------------------------------
 
+/** Una página se recorre en pocas pantallas de teléfono; con los 245 clubes juntos eran 48. */
+const CLUBES_POR_PAGINA = 20;
+
+/** Qué página mostrar: si piden una que no existe, la más cercana. */
+function paginaPedida(ctx, total, porPagina) {
+  const paginas = Math.max(1, Math.ceil(total / porPagina));
+  const numero = Math.min(paginas, Math.max(1, Number.parseInt(ctx.query.get('pagina'), 10) || 1));
+  return { numero, paginas };
+}
+
 function verClubes(ctx) {
   soloLectura(ctx);
   const busqueda = ctx.query.get('q') || '';
   const estado = ctx.query.get('estado') || '';
+  const prioridad = ctx.query.get('prioridad') || '';
+  const avance = ctx.query.get('avance') || '';
+  const responsable = ctx.query.get('responsable') || '';
+  const orden = ctx.query.get('orden') || 'pendiente';
+  const lista = clubes.listar({ busqueda, estado, anioObjetivo: CICLO, prioridad, avance, responsable, orden });
+  const { numero, paginas } = paginaPedida(ctx, lista.length, CLUBES_POR_PAGINA);
   return {
     html: paginaClubes.render({
       ...ctx,
       datos: {
-        clubes: clubes.listar({ busqueda, estado, anioObjetivo: CICLO }),
+        clubes: lista.slice((numero - 1) * CLUBES_POR_PAGINA, numero * CLUBES_POR_PAGINA),
+        total: lista.length,
+        desde: (numero - 1) * CLUBES_POR_PAGINA + 1,
+        numero,
+        paginas,
         busqueda,
         estado,
+        prioridad,
+        avance,
+        responsable,
+        orden,
+        avances: clubes.AVANCES,
         ...listasDeUsuarios(),
       },
     }),
@@ -273,6 +466,7 @@ function verClub(ctx) {
       datos: {
         ...datos,
         ...listasDeUsuarios(),
+        personas: nombresDelHistorial(),
         similares: clubes.similares(datos.club.nombre, datos.club.id),
         aniosAgenda: aniosParaAgendar(),
         ventana: reconfirmaciones.ventana(),
@@ -316,6 +510,11 @@ function imprimirClub(ctx) {
 function editarClub(ctx) {
   const club = clubes.editar(ctx.usuario, ctx.params.id, ctx.cuerpo);
   return { redirect: `/clubes/${club.id}`, aviso: { tono: 'exito', texto: 'Guardamos los datos del club.' } };
+}
+
+function editarContactoClub(ctx) {
+  const club = clubes.editarContacto(ctx.usuario, ctx.params.id, ctx.cuerpo);
+  return { redirect: `/clubes/${club.id}`, aviso: { tono: 'exito', texto: 'Guardamos el contacto del club.' } };
 }
 
 function crearPlan(ctx) {
@@ -411,6 +610,8 @@ function guardarActa(ctx) {
     const acuerdos = reuniones.guardarAcuerdos(ctx.usuario, ctx.params.id, ctx.cuerpo);
     return { reunion: guardada, cambiadas: acuerdos.cambiadas };
   });
+  const siguiente = seguirConElActa(ctx, { realizada: reuniones.marcarRealizada, enviar: reuniones.enviarActaARevision });
+  if (siguiente) return { redirect: `/reuniones/${reunion.id}#acta`, aviso: siguiente };
   return {
     redirect: `/reuniones/${reunion.id}#acta`,
     aviso: {
@@ -421,6 +622,36 @@ function guardarActa(ctx) {
           ? `Lo acordado quedó registrado en ${cambiadas} disciplina(s) y se ve en la ficha del club.`
           : null,
     },
+  };
+}
+
+/**
+ * Los botones del acta que además hacen algo: primero se guarda lo escrito, siempre, y
+ * después se intenta el paso. Si falta un dato, lo escrito ya quedó guardado.
+ */
+function seguirConElActa(ctx, pasos) {
+  const paso = Object.hasOwn(pasos, ctx.cuerpo.luego || '') ? pasos[ctx.cuerpo.luego] : null;
+  if (!paso) return null;
+  try {
+    paso(ctx.usuario, ctx.params.id);
+  } catch (error) {
+    if (!(error instanceof ErrorNegocio)) throw error;
+    return { tono: 'aviso', texto: `Guardamos lo que escribiste. ${error.message}` };
+  }
+  return {
+    tono: 'exito',
+    texto:
+      ctx.cuerpo.luego === 'enviar'
+        ? 'Guardamos el acta y la enviamos a revisión de Dirección.'
+        : 'Guardamos el acta y marcamos la reunión como realizada.',
+  };
+}
+
+function guardarActaDeBafi(ctx) {
+  const reunion = bafi.guardarActa(ctx.usuario, ctx.params.id, ctx.cuerpo);
+  return {
+    redirect: `/bafi/reuniones/${reunion.id}#acta`,
+    aviso: seguirConElActa(ctx, { realizada: bafi.marcarRealizada }) || { tono: 'exito', texto: 'Guardamos el acta.' },
   };
 }
 
@@ -452,6 +683,7 @@ function verReunion(ctx) {
         plan: planes.obtener(reunion.plan_id),
         esDireccion,
         superposiciones: reuniones.superposiciones({ ...reunion, exceptoId: reunion.id }),
+        ofrecidas: ligas.ofrecidasEn('liga', reunion.id),
         ...listasDeUsuarios(),
       },
     }),
@@ -519,8 +751,35 @@ function rangoRapido(nombre) {
 
 const VISTAS_AGENDA = ['dia', 'semana', 'persona', 'club'];
 
+/** Cuántas reuniones no canceladas tiene cada agenda en la semana en curso. */
+function reunionesDeLaSemana() {
+  const semana = rangoRapido('semana');
+  const vivas = (lista) => lista.filter((m) => m.estado !== 'Cancelada').length;
+  return { futsala: vivas(reuniones.agenda(semana)), bafi: vivas(bafi.agenda(semana)) };
+}
+
+function verEntradaDeAgenda(ctx) {
+  const proximas = [...reuniones.agenda({ desde: hoy() }), ...bafi.agenda({ desde: hoy() })]
+    .filter((m) => m.estado === 'Programada')
+    .sort((a, b) => a.inicio.localeCompare(b.inicio))
+    .slice(0, 10);
+  return {
+    html: paginaAgenda.entrada({
+      ...ctx,
+      datos: { proximas, porSemana: reunionesDeLaSemana(), hoy: hoy(), ahora: ahoraLocal() },
+    }),
+  };
+}
+
+/**
+ * Sin nada en la dirección se eligen los logos. Con filtros y sin liga es Futsala, para que
+ * sigan sirviendo los enlaces guardados de antes de que hubiera dos agendas.
+ */
 function verAgenda(ctx) {
   soloLectura(ctx);
+  if (ctx.query.size === 0) return verEntradaDeAgenda(ctx);
+  const liga = ctx.query.get('liga') === 'bafi' ? 'bafi' : 'futsala';
+  const agenda = liga === 'bafi' ? bafi : reuniones;
   const rango = ctx.query.get('rango') || '';
   const porRango = rangoRapido(rango);
   // Un rango rápido manda sobre las fechas sueltas: es lo último que tocó quien mira.
@@ -532,7 +791,7 @@ function verAgenda(ctx) {
   const modalidad = ctx.query.get('modalidad') || '';
   const pendientesDeActa = ctx.query.get('pendientes') === '1';
   const vista = VISTAS_AGENDA.includes(ctx.query.get('vista')) ? ctx.query.get('vista') : 'dia';
-  const lista = reuniones.agenda({ desde, hasta, estado, persona, clubId, modalidad, pendientesDeActa });
+  const lista = agenda.agenda({ desde, hasta, estado, persona, clubId, modalidad, pendientesDeActa });
 
   // Avisos de superposición: pares de reuniones no canceladas que se cruzan y
   // comparten alguna persona. Es un aviso, no una validación que bloquee.
@@ -565,12 +824,121 @@ function verAgenda(ctx) {
         rango,
         vista,
         cruces,
-        clubesConReuniones: reuniones.clubesConReuniones(),
+        clubesConReuniones: agenda.clubesConReuniones(),
+        liga,
+        porSemana: reunionesDeLaSemana(),
         hoy: hoy(),
+        ahora: ahoraLocal(),
         ...listasDeUsuarios(),
       },
     }),
   };
+}
+
+/** En Futsala la reunión cuelga del plan del club: acá se elige el club y se sigue en su ficha. */
+function elegirClubParaAgendar(ctx) {
+  soloLectura(ctx);
+  auth.exigirEscritura(ctx.usuario, 'agendar reuniones');
+  const elegido = ctx.query.get('club');
+  if (elegido) return { redirect: `/clubes/${clubes.exigir(elegido).id}#agendar` };
+  return {
+    html: paginaAgenda.elegirClub({
+      ...ctx,
+      datos: { clubes: todos('SELECT id, nombre FROM club WHERE activo = 1 ORDER BY nombre') },
+    }),
+  };
+}
+
+// --- BAFI y liga de cada club ------------------------------------------------
+
+function alertasDeBafi(reunion) {
+  return [
+    disponibilidad.avisoDeAgenda(reunion),
+    reuniones.superposiciones({ ...reunion, exceptoId: reunion.id }).length > 0
+      ? 'Se superpone con otra reunión que comparte personas.'
+      : null,
+  ].filter(Boolean);
+}
+
+function verNuevaDeBafi(ctx) {
+  soloLectura(ctx);
+  auth.exigirEscritura(ctx.usuario, 'agendar reuniones');
+  return {
+    html: paginaBafi.nueva({
+      ...ctx,
+      datos: {
+        clubId: ctx.query.get('club') || '',
+        clubes: todos('SELECT id, nombre FROM club WHERE activo = 1 ORDER BY nombre'),
+        esDireccion: auth.esDireccion(ctx.usuario),
+        aniosAgenda: aniosParaAgendar(),
+        ...listasDeUsuarios(),
+      },
+    }),
+  };
+}
+
+function crearDeBafi(ctx) {
+  const reunion = bafi.crear(ctx.usuario, ctx.cuerpo);
+  return respuestaDeBafi(reunion, 'La reunión de BAFI quedó programada.');
+}
+
+function respuestaDeBafi(reunion, texto, ancla = '') {
+  const alertas = reunion.estado === 'Programada' ? alertasDeBafi(reunion) : [];
+  return {
+    redirect: `/bafi/reuniones/${reunion.id}${ancla}`,
+    aviso: {
+      tono: alertas.length > 0 ? 'aviso' : 'exito',
+      texto,
+      ayuda: alertas.length > 0 ? `${alertas.join(' · ')} Se guardó igual.` : null,
+    },
+  };
+}
+
+function accionDeBafi(operacion, texto, ancla = '') {
+  return (ctx) => respuestaDeBafi(operacion(ctx.usuario, ctx.params.id, ctx.cuerpo), texto, ancla);
+}
+
+function verReunionDeBafi(ctx) {
+  soloLectura(ctx);
+  const reunion = bafi.conContexto(ctx.params.id);
+  if (!reunion) throw new ErrorNoEncontrado('Esa reunión de BAFI no existe.');
+  return {
+    html: paginaBafi.reunion({
+      ...ctx,
+      datos: {
+        reunion,
+        puedeEscribir: auth.puedeEscribir(ctx.usuario),
+        superposiciones:
+          reunion.estado === 'Programada' ? reuniones.superposiciones({ ...reunion, exceptoId: reunion.id }) : [],
+        ofrecidas: ligas.ofrecidasEn('bafi', reunion.id),
+        aniosAgenda: aniosParaAgendar(),
+        ...listasDeUsuarios(),
+      },
+    }),
+  };
+}
+
+function guardarOfrecidas(agenda, base) {
+  return (ctx) => {
+    const cambios = ligas.guardarOfrecidas(ctx.usuario, agenda, ctx.params.id, ctx.cuerpo);
+    return {
+      redirect: `${base}/${ctx.params.id}#ligas`,
+      aviso: { tono: 'exito', texto: cambios > 0 ? 'Quedó anotado en la ficha del club.' : 'No había nada para cambiar.' },
+    };
+  };
+}
+
+function decidirLiga(ctx) {
+  const cambios = ligas.decidir(ctx.usuario, ctx.params.id, ctx.cuerpo);
+  return {
+    redirect: `/clubes/${ctx.params.id}#liga`,
+    aviso: { tono: 'exito', texto: cambios > 0 ? 'Guardamos la liga del club.' : 'No había nada para cambiar.' },
+  };
+}
+
+function verLigas(ctx) {
+  soloLectura(ctx);
+  return { html: paginaLigas.render({ ...ctx, datos: ligas.panorama() }) };
 }
 
 function accionReunion(operacion) {
@@ -732,16 +1100,32 @@ function confirmarResultado(resultado) {
 
 // --- Historial e indicadores -------------------------------------------------
 
+/** Antes se veían solo los últimos 200, todos juntos: lo anterior quedaba fuera de la pantalla. */
+const EVENTOS_POR_PAGINA = 30;
+
+/** Nombre de cada usuario, para leer el historial y para filtrarlo. */
+function nombresDelHistorial() {
+  return new Map(usuarios.listar().map((u) => [u.id, u.nombre]));
+}
+
 function verHistorial(ctx) {
   soloLectura(ctx);
   const tipo = ctx.query.get('tipo') || '';
+  const persona = ctx.query.get('persona') || '';
+  const total = consultas.contarHistorial({ tipo, persona });
+  const { numero, paginas } = paginaPedida(ctx, total, EVENTOS_POR_PAGINA);
   return {
     html: varias.historial({
       ...ctx,
       datos: {
-        eventos: consultas.historialGeneral({ tipo, limite: 200 }),
+        eventos: consultas.historialGeneral({ tipo, persona, limite: EVENTOS_POR_PAGINA, desde: (numero - 1) * EVENTOS_POR_PAGINA }),
+        total,
+        numero,
+        paginas,
         tipos: consultas.tiposDeEvento(),
         tipo,
+        persona,
+        personas: nombresDelHistorial(),
       },
     }),
   };
@@ -770,11 +1154,14 @@ function datosAdmin() {
   }
   return {
     usuarios: lista,
+    solicitudes: ingreso.pendientes(),
     parametros: usuarios.parametros(),
     conflictos: conflictos.listar(),
     pendientesPorUsuario,
     ultimoAcceso,
     enlaceGenerado: null,
+    responsables: calendario.responsables(),
+    competencias: competencias.todas().map((c) => ({ ...c, fechas: competencias.cuantasFechas(c.id) })),
   };
 }
 
@@ -811,6 +1198,19 @@ function anularAcceso(ctx) {
   };
 }
 
+function aprobarSolicitud(ctx) {
+  const creado = ingreso.aprobar(ctx.usuario, ctx.params.id, ctx.cuerpo);
+  return {
+    redirect: '/admin#usuarios',
+    aviso: { tono: 'exito', texto: `Aprobamos a ${creado.nombre} como ${auth.perfilDe(creado)}. Ya puede entrar.` },
+  };
+}
+
+function rechazarSolicitud(ctx) {
+  const solicitud = ingreso.rechazar(ctx.usuario, ctx.params.id);
+  return { redirect: '/admin#solicitudes', aviso: { tono: 'info', texto: `Rechazamos la solicitud de ${solicitud.nombre}.` } };
+}
+
 function crearUsuario(ctx) {
   const creado = usuarios.crear(ctx.usuario, ctx.cuerpo);
   return { redirect: '/admin#usuarios', aviso: { tono: 'exito', texto: `Agregamos a ${creado.nombre}.` } };
@@ -824,6 +1224,40 @@ function cambiarAcceso(ctx) {
   };
 }
 
+function agregarResponsable(ctx) {
+  const persona = calendario.agregarResponsable(ctx.usuario, ctx.params.unidad, ctx.cuerpo.usuario_id);
+  return {
+    redirect: '/admin#unidades',
+    aviso: { tono: 'exito', texto: `${persona.nombre} ya puede cargar fechas de ${nombreUnidad(ctx.params.unidad)}.` },
+  };
+}
+
+function quitarResponsable(ctx) {
+  const persona = calendario.quitarResponsable(ctx.usuario, ctx.params.unidad, ctx.params.id);
+  return {
+    redirect: '/admin#unidades',
+    aviso: { tono: 'info', texto: `${persona.nombre} ya no carga fechas de ${nombreUnidad(ctx.params.unidad)}.` },
+  };
+}
+
+function crearCompetencia(ctx) {
+  const creada = competencias.crear(ctx.usuario, ctx.cuerpo);
+  return { redirect: '/admin#competencias', aviso: { tono: 'exito', texto: `Agregamos ${creada.nombre}.` } };
+}
+
+function editarCompetencia(ctx) {
+  const cambiada = competencias.editar(ctx.usuario, ctx.params.id, ctx.cuerpo);
+  return { redirect: '/admin#competencias', aviso: { tono: 'exito', texto: `Guardamos los cambios de ${cambiada.nombre}.` } };
+}
+
+function cargarCompetencias(ctx) {
+  const { creadas, asociadas } = calendario.cargarCompetencias(ctx.usuario);
+  return {
+    redirect: '/admin#competencias',
+    aviso: { tono: 'exito', texto: `Cargamos ${creadas} competencias y les pusimos color a ${asociadas} fechas.` },
+  };
+}
+
 function guardarParametros(ctx) {
   usuarios.guardarParametros(ctx.usuario, ctx.cuerpo);
   return { redirect: '/admin#parametros', aviso: { tono: 'exito', texto: 'Guardamos los parámetros del ciclo.' } };
@@ -834,10 +1268,110 @@ function resolverConflicto(ctx) {
   return { redirect: '/admin#conflictos', aviso: { tono: 'exito', texto: 'Marcamos el conflicto como resuelto.' } };
 }
 
+// --- Calendario anual --------------------------------------------------------
+
+/** Filtros de la dirección, limpios: lo que no se reconoce se ignora. */
+function filtrosDeCalendario(parametros) {
+  const mes = parametros.get('mes') || '';
+  const tipo = parametros.get('tipo') || '';
+  const pedidas = (parametros.get('unidad') || '').split(',');
+  const competencia = competencias.obtener(parametros.get('competencia'));
+  return {
+    mes: /^20\d{2}-(0[1-9]|1[0-2])$/.test(mes) ? mes : calendario.mesParaAbrir(hoy()),
+    unidades: IDS_UNIDADES.filter((id) => pedidas.includes(id)),
+    tipo: calendario.TIPOS.includes(tipo) ? tipo : '',
+    competencia: competencia?.id || '',
+    canceladas: parametros.get('canceladas') === '1',
+  };
+}
+
+function verCalendario(ctx) {
+  soloLectura(ctx);
+  const filtros = filtrosDeCalendario(ctx.query);
+  const anio = filtros.mes.slice(0, 4);
+  return {
+    html: paginaCalendario.render({
+      ...ctx,
+      datos: {
+        filtros,
+        hoy: hoy(),
+        // El año entero más los bordes: enero y diciembre muestran días de otro año.
+        eventos: calendario.entre(sumarDias(`${anio}-01-01`, -7), sumarDias(`${anio}-12-31`, 7)),
+        editables: calendario.unidadesEditables(ctx.usuario),
+        competencias: competencias.todas(),
+        ofrecerRevista: auth.esDireccion(ctx.usuario) && !calendario.hayFechas(),
+      },
+    }),
+  };
+}
+
+function verNuevoEvento(ctx) {
+  soloLectura(ctx);
+  const editables = calendario.unidadesEditables(ctx.usuario);
+  if (editables.length === 0) {
+    throw new ErrorPermiso('No tenés unidades a cargo para agregar fechas.', { ayuda: 'Las asigna Dirección en Administración.' });
+  }
+  const filtros = filtrosDeCalendario(ctx.query);
+  const pedida = ctx.query.get('fecha');
+  const deHoy = hoy();
+  const fecha = esFecha(pedida) ? pedida : deHoy.startsWith(filtros.mes) ? deHoy : `${filtros.mes}-01`;
+  return { html: paginaCalendario.nuevo({ ...ctx, datos: { filtros, fecha, editables, asignables: calendario.asignables(), competencias: competencias.todas() } }) };
+}
+
+function verEvento(ctx) {
+  soloLectura(ctx);
+  const evento = calendario.obtener(ctx.params.id);
+  if (!evento) throw new ErrorNoEncontrado('Esa fecha no existe.');
+  return {
+    html: paginaCalendario.ficha({
+      ...ctx,
+      datos: {
+        evento,
+        filtros: filtrosDeCalendario(ctx.query),
+        editables: calendario.unidadesEditables(ctx.usuario),
+        historial: calendario.historialDe(evento.id),
+        asignables: calendario.asignables(evento),
+        competencias: competencias.todas(),
+      },
+    }),
+  };
+}
+
+/** Vuelve al mes que se estaba mirando, salvo que la fecha haya quedado en otro. */
+function volverAlCalendario(ctx, evento, texto) {
+  const filtros = filtrosDeCalendario(new URLSearchParams(ctx.cuerpo.filtros || ''));
+  const aLaVista = evento.desde.slice(0, 7) <= filtros.mes && evento.hasta.slice(0, 7) >= filtros.mes;
+  if (!aLaVista) filtros.mes = evento.desde.slice(0, 7);
+  // Con un filtro puesto que la deja afuera, parecería que no se guardó.
+  if (filtros.unidades.length > 0 && !filtros.unidades.some((u) => calendario.esDe(evento, u))) filtros.unidades = [];
+  if (filtros.tipo && filtros.tipo !== evento.tipo) filtros.tipo = '';
+  if (filtros.competencia && filtros.competencia !== evento.competencia_id) filtros.competencia = '';
+  return {
+    redirect: `/calendario?${paginaCalendario.consulta(filtros)}`,
+    aviso: { tono: 'exito', texto: `${texto}: ${evento.titulo}, ${paginaCalendario.cuando(evento)}.` },
+  };
+}
+
+function crearEvento(ctx) {
+  return volverAlCalendario(ctx, calendario.crear(ctx.usuario, ctx.cuerpo), 'Agregamos la fecha');
+}
+
+function accionEvento(operacion, texto) {
+  return (ctx) => volverAlCalendario(ctx, operacion(ctx.usuario, ctx.params.id, ctx.cuerpo), texto);
+}
+
+function cargarRevista(ctx) {
+  const cuantas = calendario.cargarRevista(ctx.usuario);
+  return {
+    redirect: '/calendario',
+    aviso: { tono: 'exito', texto: `Cargamos ${cuantas} fechas de la revista, todas como estimativas.` },
+  };
+}
+
 // --- Exportación -------------------------------------------------------------
 
 function verExportar(ctx) {
-  soloLectura(ctx);
+  auth.exigirDireccion(ctx.usuario, 'exportar los datos');
   return {
     html: varias.exportar({
       ...ctx,
@@ -846,14 +1380,14 @@ function verExportar(ctx) {
           nombre,
           filas: uno(`SELECT count(*) AS n FROM ${nombre}`).n,
         })),
-        rutaBase: RUTA_DB,
+        rutaBase: enLaNube() ? null : RUTA_DB,
       },
     }),
   };
 }
 
 function descargarJson(ctx) {
-  soloLectura(ctx);
+  auth.exigirDireccion(ctx.usuario, 'exportar los datos');
   return {
     archivo: {
       nombre: `futsala-respaldo-${hoy()}.json`,
@@ -864,7 +1398,7 @@ function descargarJson(ctx) {
 }
 
 function descargarCsv(ctx) {
-  soloLectura(ctx);
+  auth.exigirDireccion(ctx.usuario, 'exportar los datos');
   const filas = exportar.datosDeTabla(ctx.params.tabla);
   if (filas === null) throw new ErrorNoEncontrado('Esa tabla no existe.');
   return {
@@ -876,12 +1410,18 @@ function descargarCsv(ctx) {
   };
 }
 
+function verMas(ctx) {
+  soloLectura(ctx);
+  return { html: paginaMas.render(ctx) };
+}
+
 function verAcerca(ctx) {
+  soloLectura(ctx);
   return {
     html: paginaAcerca.render({
       ...ctx,
       datos: {
-        rutaBase: RUTA_DB,
+        rutaBase: enLaNube() ? null : RUTA_DB,
         resumenPruebas:
           'Las pruebas crean su propia base temporal y no tocan los datos de esta instalación. ' +
           'Ninguna prueba envía mensajes ni usa servicios externos.',

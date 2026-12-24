@@ -1,9 +1,11 @@
 import { uno, todos } from '../db.js';
-import { hoy, sumarDias, fechaCorta } from '../lib/fechas.js';
+import { hoy, sumarDias, fechaCorta, ahoraLocal } from '../lib/fechas.js';
 import * as planes from './planes.js';
 import * as reuniones from './reuniones.js';
 import * as compromisos from './compromisos.js';
 import * as reconfirmaciones from './reconfirmaciones.js';
+import * as bafi from './bafi.js';
+import * as ligas from './ligas.js';
 
 export const CICLO = 2027;
 
@@ -315,13 +317,17 @@ export function fichaClub(clubId, anioObjetivo = CICLO) {
   );
   if (!club) return null;
 
+  const comun = {
+    club,
+    reunionesBafi: bafi.porClub(clubId),
+    ligas: ligas.porClub(clubId),
+    historial: historialDeClub(clubId),
+  };
   const plan = uno('SELECT * FROM plan WHERE club_id = ? AND anio_objetivo = ?', clubId, anioObjetivo);
-  if (!plan) {
-    return { club, plan: null, proximoPaso: proximoPaso(null), historial: historialDeClub(clubId) };
-  }
+  if (!plan) return { ...comun, plan: null, proximoPaso: proximoPaso(null) };
 
   return {
-    club,
+    ...comun,
     plan,
     detalles: planes.detalles(plan.id),
     reuniones: reuniones.porPlan(plan.id),
@@ -332,7 +338,6 @@ export function fichaClub(clubId, anioObjetivo = CICLO) {
     faltantesParaConfirmar: reconfirmaciones.faltantesParaConfirmar(plan.id),
     proximoPaso: proximoPaso(plan),
     conflictos: todos(`SELECT * FROM conflicto WHERE plan_id = ? ORDER BY detectado_en DESC`, plan.id),
-    historial: historialDeClub(clubId),
   };
 }
 
@@ -343,30 +348,46 @@ export function historialDeClub(clubId, limite = 60) {
      LEFT JOIN usuario u ON u.id = h.actor_id
      WHERE h.plan_id IN (SELECT id FROM plan WHERE club_id = ?)
         OR (h.entidad = 'club' AND h.entidad_id = ?)
+        OR (h.entidad = 'reunion_bafi' AND h.entidad_id IN (SELECT id FROM reunion_bafi WHERE club_id = ?))
      ORDER BY h.ocurrido_en DESC
      LIMIT ?`,
+    clubId,
     clubId,
     clubId,
     limite,
   );
 }
 
-export function historialGeneral({ limite = 200, tipo = '', planId = null } = {}) {
+export function historialGeneral({ limite = 200, desde = 0, tipo = '', persona = '', planId = null } = {}) {
   return todos(
     `SELECT h.*, u.nombre AS actor_nombre, c.nombre AS club_nombre, c.id AS club_id
      FROM historial h
      LEFT JOIN usuario u ON u.id = h.actor_id
      LEFT JOIN plan p ON p.id = h.plan_id
-     LEFT JOIN club c ON c.id = p.club_id
-     WHERE (? = '' OR h.tipo = ?) AND (? IS NULL OR h.plan_id = ?)
-     ORDER BY h.ocurrido_en DESC
-     LIMIT ?`,
+     LEFT JOIN reunion_bafi b ON h.entidad = 'reunion_bafi' AND b.id = h.entidad_id
+     LEFT JOIN club c ON c.id = COALESCE(p.club_id, b.club_id, CASE WHEN h.entidad = 'club' THEN h.entidad_id END)
+     WHERE (? = '' OR h.tipo = ?) AND (? = '' OR h.actor_id = ?) AND (? IS NULL OR h.plan_id = ?)
+     ORDER BY h.ocurrido_en DESC, h.id
+     LIMIT ? OFFSET ?`,
     tipo,
     tipo,
+    persona,
+    persona,
     planId,
     planId,
     limite,
+    desde,
   );
+}
+
+export function contarHistorial({ tipo = '', persona = '' } = {}) {
+  return uno(
+    "SELECT COUNT(*) AS n FROM historial WHERE (? = '' OR tipo = ?) AND (? = '' OR actor_id = ?)",
+    tipo,
+    tipo,
+    persona,
+    persona,
+  ).n;
 }
 
 export function tiposDeEvento() {
@@ -374,21 +395,45 @@ export function tiposDeEvento() {
 }
 
 /** Contenido del tablero de inicio. */
+/** Las próximas de Futsala junto con las de BAFI, que llevan `liga: 'bafi'`. */
+function conLasDeBafi(deFutsala, ahora) {
+  const deBafi = bafi
+    .agenda({ desde: ahora.slice(0, 10) })
+    .filter((m) => m.estado === 'Programada' && m.fin >= ahora)
+    .map((m) => ({ ...m, liga: 'bafi' }));
+  return [...deFutsala, ...deBafi].sort((a, b) => a.inicio.localeCompare(b.inicio)).slice(0, 8);
+}
+
 export function inicio(usuario) {
   const fecha = hoy();
   const enSieteDias = sumarDias(fecha, 7);
+  const ahora = ahoraLocal();
+  const reunionConNombres = `SELECT m.*, c.nombre AS club_nombre, p.club_id, d1.nombre AS director1_nombre,
+              d2.nombre AS director2_nombre, ar.nombre AS acta_responsable_nombre
+       FROM reunion m JOIN plan p ON p.id = m.plan_id JOIN club c ON c.id = p.club_id
+       LEFT JOIN usuario d1 ON d1.id = m.director1_id
+       LEFT JOIN usuario d2 ON d2.id = m.director2_id
+       LEFT JOIN usuario ar ON ar.id = m.acta_responsable_id`;
   return {
     indicadores: indicadores(),
-    proximasReuniones: todos(
+    // Ya terminaron y nadie dijo si se hicieron: no son "próximas", son una tarea pendiente.
+    reunionesSinMarcar: todos(
+      `${reunionConNombres}
+       WHERE m.estado = 'Programada' AND m.fin IS NOT NULL AND m.fin < ?
+       ORDER BY m.inicio LIMIT 20`,
+      ahora,
+    ),
+    proximasReuniones: conLasDeBafi(todos(
       `SELECT m.*, c.nombre AS club_nombre, p.club_id, d1.nombre AS director1_nombre,
               d2.nombre AS director2_nombre, ar.nombre AS acta_responsable_nombre
        FROM reunion m JOIN plan p ON p.id = m.plan_id JOIN club c ON c.id = p.club_id
        LEFT JOIN usuario d1 ON d1.id = m.director1_id
        LEFT JOIN usuario d2 ON d2.id = m.director2_id
        LEFT JOIN usuario ar ON ar.id = m.acta_responsable_id
-       WHERE m.estado = 'Programada' AND m.inicio IS NOT NULL
+       WHERE m.estado = 'Programada' AND m.inicio IS NOT NULL AND (m.fin IS NULL OR m.fin >= ?)
        ORDER BY m.inicio LIMIT 8`,
-    ),
+      ahora,
+    ), ahora),
     actasPorRevisar: todos(
       `SELECT m.*, c.nombre AS club_nombre, p.club_id, ar.nombre AS acta_responsable_nombre
        FROM reunion m JOIN plan p ON p.id = m.plan_id JOIN club c ON c.id = p.club_id

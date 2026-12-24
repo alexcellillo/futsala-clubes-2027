@@ -39,7 +39,7 @@ export function estado(valor, { tono = null, titulo = null } = {}) {
 }
 
 export function etiquetaRol(rol) {
-  const texto = rol === 'Direccion' ? 'Dirección' : rol;
+  const texto = rol === 'Direccion' ? 'Dirección' : rol === 'Calendario' ? 'Solo calendario' : rol;
   return estado(texto, { tono: TONOS[rol] || 'neutro' });
 }
 
@@ -115,9 +115,29 @@ export function tabla({ columnas, filas, vacioTexto = 'No hay registros.', clase
     <div class="tabla-envoltorio">
       <table class="tabla ${crudo(clase)}">
         <thead><tr>${columnas.map((c) => html`<th>${c}</th>`)}</tr></thead>
-        <tbody>${filas.map((fila) => html`<tr>${fila.map((celda) => html`<td>${celda}</td>`)}</tr>`)}</tbody>
+        <tbody>${filas.map(
+          // data-etiqueta: en el celular algunas tablas se apilan y cada celda dice qué es.
+          (fila) => html`<tr>${fila.map((celda, i) =>
+            typeof columnas[i] === 'string'
+              ? html`<td data-etiqueta="${columnas[i]}">${celda}</td>`
+              : html`<td>${celda}</td>`,
+          )}</tr>`,
+        )}</tbody>
       </table>
     </div>`;
+}
+
+/** Anterior y siguiente. `direccion` arma el enlace de cada página, con los filtros puestos. */
+export function paginador({ numero, paginas, nombre, direccion }) {
+  if (paginas <= 1) return '';
+  const paso = (n, texto) =>
+    n < 1 || n > paginas ? html`<span></span>` : enlace(direccion(n), texto, { clase: 'boton boton--secundario' });
+  return html`
+    <nav class="paginador" aria-label="${nombre}">
+      ${paso(numero - 1, 'Anterior')}
+      <span class="menor">Página ${numero} de ${paginas}</span>
+      ${paso(numero + 1, 'Siguiente')}
+    </nav>`;
 }
 
 export function enlace(href, texto, { clase = '' } = {}) {
@@ -395,9 +415,17 @@ export function porcentaje(valor) {
   return html`${Math.round(valor * 100)} %`;
 }
 
-export function detalleAbrible({ titulo, cuerpo, abierto = false, clase = '' }) {
+/**
+ * En el teléfono los filtros arrancan plegados detrás de esta casilla y en escritorio están
+ * siempre a la vista (.filtros en estilos.css). Sin nombre, no viaja con el formulario.
+ */
+export function abrirFiltros({ abierto = false, texto = 'Más filtros' } = {}) {
+  return html`<label class="filtros__abrir"><input type="checkbox" ${crudo(abierto ? 'checked' : '')}> ${texto}</label>`;
+}
+
+export function detalleAbrible({ titulo, cuerpo, abierto = false, clase = '', id = null }) {
   return html`
-    <details class="plegable ${crudo(clase)}" ${crudo(abierto ? 'open' : '')}>
+    <details${id ? crudo(` id="${escapar(id)}"`) : ''} class="plegable ${crudo(clase)}" ${crudo(abierto ? 'open' : '')}>
       <summary>${titulo}</summary>
       <div class="plegable__cuerpo">${cuerpo}</div>
     </details>`;

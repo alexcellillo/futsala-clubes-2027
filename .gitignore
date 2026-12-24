@@ -16,6 +16,7 @@ equipo.json
 
 # --- Secretos ---------------------------------------------------------------
 .env
+.env.*
 secreto-sesion.txt
 enlaces-de-acceso.log
 
@@ -33,3 +34,8 @@ Thumbs.db
 # de venta y los límites conocidos. Está marcado "uso interno" en su propia
 # portada. Si se decide publicarlo, basta con sacar esta línea.
 docs/REVISION_EXTERNA.md
+
+# --- Cloudflare -------------------------------------------------------------
+# Estado local de wrangler (incluye la base de prueba) y secretos de desarrollo.
+.wrangler/
+.dev.vars

@@ -1,7 +1,8 @@
 import { html, parrafos } from '../html.js';
 import * as ui from '../ui.js';
 import { pagina } from '../layout.js';
-import { fechaCorta, fechaHoraCorta } from '../../lib/fechas.js';
+import { fechaCorta, fechaHoraCorta, ahoraLocal } from '../../lib/fechas.js';
+import { tarjetaOfrecidas } from './ligas.js';
 import { nombreDia } from '../../dominio/disponibilidad.js';
 
 export function render({ usuario, csrf, avisos, datos }) {
@@ -46,6 +47,12 @@ export function render({ usuario, csrf, avisos, datos }) {
         ${reunion.estado === 'Cancelada'
           ? ui.aviso(reunion.motivo_cancelacion, { tono: 'alerta', titulo: 'Reunión cancelada' })
           : ''}
+        ${reunion.estado === 'Programada' && reunion.fin && reunion.fin < ahoraLocal()
+          ? ui.aviso(
+              'La reunión ya pasó y sigue como programada. Si se hizo, completá el acta más abajo y marcala como realizada; si no, cancelala con el motivo.',
+              { tono: 'aviso', titulo: 'Falta decir si se hizo' },
+            )
+          : ''}
         ${datos.avisoDisponibilidad
           ? ui.aviso(datos.avisoDisponibilidad, {
               tono: 'aviso',
@@ -57,12 +64,12 @@ export function render({ usuario, csrf, avisos, datos }) {
               tono: 'aviso',
               titulo: 'Aviso de superposición de agenda (no bloquea)',
               lista: superposiciones.map(
-                (o) => `${o.club_nombre}: ${fechaHoraCorta(o.inicio)} a ${fechaHoraCorta(o.fin)} (${o.estado})`,
+                (o) => `${o.agenda === 'bafi' ? 'BAFI, ' : ''}${o.club_nombre}: ${fechaHoraCorta(o.inicio)} a ${fechaHoraCorta(o.fin)} (${o.estado})`,
               ),
             })
           : ''}
         ${!planAbierto ? ui.aviso('El plan está cerrado: la reunión queda como registro.', { tono: 'info' }) : ''}
-        ${puedeAgendar && planAbierto ? accionesReunion({ csrf, reunion }) : ''}`,
+        ${puedeAgendar && planAbierto ? accionesReunion({ csrf, reunion, puedeEditarActa }) : ''}`,
     })}
 
     ${tarjetaNota({ csrf, reunion, puedeEscribir: puedeAgendar, planAbierto })}
@@ -183,7 +190,15 @@ export function render({ usuario, csrf, avisos, datos }) {
                   ayuda: 'La fecha en que se vuelve a hablar para que el club confirme. Con esta fecha arranca la ficha de reconfirmación.',
                 })}
                 ${acordado({ reunion, disciplinas, editable: true })}
-                ${ui.boton('Guardar acta', { clase: 'boton' })}`,
+                <div class="acciones-fila">
+                  ${ui.boton('Guardar acta', { clase: 'boton' })}
+                  ${reunion.estado === 'Programada'
+                    ? ui.boton('Guardar y marcar como realizada', { clase: 'boton boton--secundario', nombre: 'luego', valor: 'realizada' })
+                    : ''}
+                  ${reunion.estado === 'Realizada' && reunion.acta_estado === 'Borrador'
+                    ? ui.boton('Guardar y enviar a revisión', { clase: 'boton boton--secundario', nombre: 'luego', valor: 'enviar' })
+                    : ''}
+                </div>`,
             })
           : html`
               ${ui.listaDatos(html`
@@ -203,6 +218,13 @@ export function render({ usuario, csrf, avisos, datos }) {
         ${planAbierto ? accionesActa({ csrf, reunion, usuario, puedeEditarActa, esDireccion }) : ''}`,
     })}
 
+    ${tarjetaOfrecidas({
+      csrf,
+      accion: `/reuniones/${reunion.id}/ligas`,
+      ofrecidas: datos.ofrecidas,
+      puedeEscribir: puedeAgendar && reunion.estado !== 'Cancelada',
+    })}
+
     ${ui.tarjeta({
       titulo: `Compromisos de la reunión (${compromisos.length})`,
       id: 'compromisos',
@@ -211,7 +233,7 @@ export function render({ usuario, csrf, avisos, datos }) {
         ${compromisos.length === 0
           ? ui.vacio('Todavía no hay compromisos de esta reunión.')
           : ui.tabla({
-              clase: 'tabla--compacta',
+              clase: 'tabla--compacta apilada',
               columnas: ['Compromiso', 'Parte', 'Responsable', 'Vence', 'Estado'],
               filas: compromisos.map((t) => [
                 html`${t.descripcion}${t.resolucion ? html`<br><span class="menor">Resolución: ${t.resolucion}</span>` : ''}`,
@@ -351,7 +373,7 @@ function acordado({ reunion, disciplinas, editable }) {
       palabras: acá no se cargan cantidades de tiras.
     </p>
     ${ui.tabla({
-      clase: 'comparacion acordado',
+      clase: 'comparacion acordado apilada',
       columnas: ['Disciplina', 'Tuvo en 2026', 'Le planteamos', 'Lo acordado en esta reunión'],
       filas: disciplinas.map((d) => [
         html`<strong>${d.disciplina}</strong>`,
@@ -369,7 +391,7 @@ function acordado({ reunion, disciplinas, editable }) {
       : ''}`;
 }
 
-function accionesReunion({ csrf, reunion }) {
+function accionesReunion({ csrf, reunion, puedeEditarActa }) {
   return html`
     <div class="separador"></div>
     <div class="acciones-fila">
@@ -381,7 +403,10 @@ function accionesReunion({ csrf, reunion }) {
             cuerpo: ui.boton('Programar', { clase: 'boton boton--chico' }),
           })
         : ''}
-      ${reunion.estado === 'Programada'
+      ${reunion.estado === 'Programada' && puedeEditarActa
+        ? ui.enlace('#acta', 'Completar el acta', { clase: 'boton boton--chico' })
+        : ''}
+      ${reunion.estado === 'Programada' && !puedeEditarActa
         ? ui.formulario({
             accion: `/reuniones/${reunion.id}/realizada`,
             csrf,

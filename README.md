@@ -1,11 +1,13 @@
 # FUTSALA Reuniones 2027
 
 Aplicación interna para las reuniones de venta 2027 y la reconfirmación de clubes en
-enero-febrero de 2027. Reemplaza al prototipo AppSheet: **no depende de Google Sheets,
-de AppSheet ni de ningún servicio de terceros.**
+enero-febrero de 2027. Reemplaza al prototipo AppSheet: **no depende de Google Sheets
+ni de AppSheet.** El único servicio de terceros es optativo: el ingreso con Google por
+Firebase (sin sus variables, el botón no aparece).
 
-Trabaja con los clubes reales de la planilla de venta. Se entra con un enlace de un solo
-uso; la aplicación no manda correos: el enlace lo reparte Dirección. Sin publicación, sin
+Trabaja con los clubes reales de la planilla de venta. Se entra con correo y contraseña,
+con Google o con un enlace de un solo uso; quien se registra solo queda pendiente hasta
+que Dirección lo aprueba. La aplicación no manda correos: los enlaces los reparte Dirección. Sin publicación, sin
 invitaciones y sin envíos de ningún tipo.
 
 ## Cómo ejecutarla
@@ -102,7 +104,15 @@ tiene un error, **no se aplica ninguna**; una fila en blanco deja al club como e
 
 ### Cómo se entra
 
-No hay contraseñas. Se entra con un **enlace de un solo uso** que vence a los 15 minutos.
+Tres formas, en la pantalla de acceso (`/sesion`):
+
+- **Correo y contraseña.** Quien no tiene cuenta la crea en `/registrarse` y queda
+  pendiente: Dirección la aprueba en **Administración → Solicitudes de acceso** eligiendo
+  el rol. Quien ya estaba cargado crea su contraseña desde **Mi cuenta** (clic en su nombre).
+- **Google**, si están las variables `FUTSALA_FIREBASE_API_KEY`, `FUTSALA_FIREBASE_AUTH_DOMAIN`,
+  `FUTSALA_FIREBASE_PROJECT_ID` y `FUTSALA_FIREBASE_APP_ID` (van en `.env`). El dominio
+  tiene que estar en Firebase → Authentication → Settings → Authorized domains.
+- **Enlace de un solo uso** que vence a los 15 minutos, para recuperar el acceso.
 
 ```bash
 npm run acceso                       # lista a quién se le puede generar
@@ -174,7 +184,7 @@ public/              estilos e íconos
 scripts/             seed, importación, exportación y pruebas de aceptación
 ```
 
-## Qué es real, qué es demostración y qué falta
+## Qué funciona, con qué límites y qué falta
 
 La pantalla **Estado de la app** (`/acerca`) dentro de la aplicación mantiene esta
 distinción a la vista de cualquiera que la use. Resumen:
@@ -191,6 +201,12 @@ distinción a la vista de cualquiera que la use. Resumen:
   ("mantiene Liga de Honor B", "lo define en diciembre"): no se cargan cantidades de
   tiras. La ficha del club lo muestra junto a lo de 2026 y lo pretendido, con enlace al
   acta, pero no lo edita: no hay dos lugares para lo mismo.
+- **Dos agendas, Futsala y BAFI**, con una entrada para cada una y la misma ficha de club. Los
+  dos equipos ven y editan todo según su rol; el historial guarda quién cambió qué y qué decía
+  antes. En cualquier reunión se anota qué liga se ofreció (Futsala, BAFI o Ingreso AFA) y en
+  la ficha se define en cuál juega. `/ligas` muestra quién falta definir.
+- **Calendario anual** de las seis unidades de negocio: vista mensual, filtros por unidad,
+  competencia y tipo, color por competencia, alta y edición sobre la grilla, y permisos por unidad.
 - Autorización por rol en cada operación (Dirección, Colaborador, Consulta), aplicada en
   el dominio y no en la visibilidad de los botones.
 - **Disponibilidad de Dirección**: cada una carga los días y horarios en que acepta
@@ -213,24 +229,23 @@ distinción a la vista de cualquiera que la use. Resumen:
   confirmado, retención vacía sin clubes, cobertura de cantidades.
 - Exportación JSON y CSV, e importación desde el paquete de AppSheet con registro de conflictos.
 
-**Demostración, identificada como tal**
+**Funciona, con límites**
 
-- **Entrega del enlace de acceso.** La aplicación no manda correos. El enlace queda en la
-  consola del servidor y en un registro local, y Dirección se lo pasa a cada uno. Activar
-  envíos es una decisión aparte.
-- **Cifrado del transporte.** Va por HTTP sin cifrar. En la máquina propia no importa; en
-  una red compartida, el enlace y la cookie viajan a la vista.
+- **Entrega del enlace de acceso.** La aplicación no manda correos: Dirección genera el
+  enlace y se lo pasa a cada uno. También se entra con contraseña o con Google.
+- **Cifrado del transporte.** Publicada en Cloudflare va por HTTPS. Una copia local va por
+  HTTP: en una red compartida, el enlace y la cookie viajan a la vista.
 - Evidencias y adjuntos: por ahora son enlaces escritos a mano, sin almacenamiento propio.
 
 **Pendiente**
 
-- Despliegue con HTTPS, respaldo automático y restauración probada.
+- Más de una temporada o liga: los planes y las reuniones son solo del ciclo 2027.
 - Almacenamiento propio de adjuntos con permisos iguales a los del registro.
 - Avisos internos (acta para revisar, agenda, vencimientos, reconfirmación, cierre de
   ventana el 01/03/2027): diseñados, no construidos. No hay canal de envío y los
   interruptores están apagados.
 - Catálogo definitivo de disciplinas y definición operativa de "tira".
-- Identidad visual definitiva: la actual es una propuesta sobria, sin logo oficial.
+- Identidad visual definitiva.
 
 ## Verificación
 

@@ -11,30 +11,25 @@ export function render({ usuario, csrf, avisos, datos }) {
       ? ui.aviso('Tu rol es de consulta: ves todo el ciclo y no modificás registros.', { tono: 'info' })
       : ''}
 
-    ${ui.tarjeta({
-      titulo: 'Indicadores del ciclo 2026/2027',
-      subtitulo: 'Cada número abre los registros que lo componen.',
-      cuerpo: html`
-        <div class="kpis">
-          ${ui.kpi({ titulo: 'Clubes del ciclo', valor: i.clubesDelCiclo, href: '/indicadores/clubes', ayuda: 'Clubes únicos con plan activo' })}
-          ${ui.kpi({ titulo: 'Confirmados', valor: i.confirmados, href: '/indicadores/confirmados', tono: 'exito', ayuda: 'Resultado final validado' })}
-          ${ui.kpi({ titulo: 'Retención', valor: ui.porcentaje(i.retencion), ayuda: i.clubesDelCiclo === 0 ? 'Sin clubes en el ciclo' : `${i.confirmados} de ${i.clubesDelCiclo}` })}
-          ${ui.kpi({ titulo: 'Actas por revisar', valor: i.actasPorRevisar, href: '/indicadores/actas', tono: i.actasPorRevisar ? 'aviso' : 'neutro' })}
-          ${ui.kpi({ titulo: 'Tareas vencidas', valor: i.tareasVencidas, href: '/indicadores/vencidas', tono: i.tareasVencidas ? 'alerta' : 'neutro' })}
-          ${ui.kpi({ titulo: 'Reconfirmaciones abiertas', valor: i.reconfirmacionesAbiertas, href: '/indicadores/reconfirmaciones' })}
-          ${i.conflictos > 0
-            ? ui.kpi({ titulo: 'Conflictos de datos', valor: i.conflictos, href: '/indicadores/conflictos', tono: 'alerta', ayuda: 'Bloquean confirmar y cerrar' })
-            : ''}
-        </div>
-        <div class="separador"></div>
-        <div class="pila pila--chica">
-          <p class="menor">
-            Condicional (${i.condicionales}) y Sin respuesta (${i.sinRespuesta}) siguen abiertas:
-            no cuentan como confirmación ni como baja. No continúa: ${i.noContinuan}.
-          </p>
-          ${tirasResumen(i.tiras)}
-        </div>`,
-    })}
+    ${datos.reunionesSinMarcar.length === 0
+      ? ''
+      : ui.tarjeta({
+          titulo: 'Reuniones que ya pasaron',
+          subtitulo: 'Siguen como programadas. Marcá cada una como realizada (con su acta) o cancelala con el motivo.',
+          tono: 'aviso',
+          cuerpo: html`<ul class="lista-limpia">
+            ${datos.reunionesSinMarcar.map(
+              (m) => html`
+                <li class="item item--aviso">
+                  <span class="item__titulo">${ui.enlace(`/reuniones/${m.id}`, m.club_nombre)}</span>
+                  <span class="item__meta">
+                    ${ui.fechaHora(m.inicio)} ${ui.etiquetaModalidad(m.modalidad)} ·
+                    la tuvo ${m.director1_nombre || '—'} · acta: ${m.acta_responsable_nombre || 'sin asignar'}
+                  </span>
+                </li>`,
+            )}
+          </ul>`,
+        })}
 
     <div class="rejilla rejilla--2">
       ${ui.tarjeta({
@@ -48,7 +43,9 @@ export function render({ usuario, csrf, avisos, datos }) {
                   (m) => html`
                     <li class="item ${m.modalidad === 'En el club' ? 'item--visita' : ''}">
                       <span class="item__titulo">
-                        ${ui.enlace(`/reuniones/${m.id}`, m.club_nombre)}
+                        ${m.liga === 'bafi'
+                          ? ui.enlace(`/bafi/reuniones/${m.id}`, `BAFI · ${m.club_nombre}`)
+                          : ui.enlace(`/reuniones/${m.id}`, m.club_nombre)}
                       </span>
                       <span class="item__meta">
                         ${ui.fechaHora(m.inicio)} ${ui.etiquetaModalidad(m.modalidad)}${m.lugar ? ` ${m.lugar}` : ''}
@@ -124,11 +121,36 @@ export function render({ usuario, csrf, avisos, datos }) {
                   </li>`,
               )}
             </ul>`,
+    })}
+
+    ${ui.tarjeta({
+      titulo: 'Indicadores del ciclo 2026/2027',
+      subtitulo: 'Cada número abre los registros que lo componen.',
+      cuerpo: html`
+        <div class="kpis">
+          ${ui.kpi({ titulo: 'Clubes del ciclo', valor: i.clubesDelCiclo, href: '/indicadores/clubes', ayuda: 'Clubes únicos con plan activo' })}
+          ${ui.kpi({ titulo: 'Confirmados', valor: i.confirmados, href: '/indicadores/confirmados', tono: 'exito', ayuda: 'Resultado final validado' })}
+          ${ui.kpi({ titulo: 'Retención', valor: ui.porcentaje(i.retencion), ayuda: i.clubesDelCiclo === 0 ? 'Sin clubes en el ciclo' : `${i.confirmados} de ${i.clubesDelCiclo}` })}
+          ${ui.kpi({ titulo: 'Actas por revisar', valor: i.actasPorRevisar, href: '/indicadores/actas', tono: i.actasPorRevisar ? 'aviso' : 'neutro' })}
+          ${ui.kpi({ titulo: 'Tareas vencidas', valor: i.tareasVencidas, href: '/indicadores/vencidas', tono: i.tareasVencidas ? 'alerta' : 'neutro' })}
+          ${ui.kpi({ titulo: 'Reconfirmaciones abiertas', valor: i.reconfirmacionesAbiertas, href: '/indicadores/reconfirmaciones' })}
+          ${i.conflictos > 0
+            ? ui.kpi({ titulo: 'Conflictos de datos', valor: i.conflictos, href: '/indicadores/conflictos', tono: 'alerta', ayuda: 'Bloquean confirmar y cerrar' })
+            : ''}
+        </div>
+        <div class="separador"></div>
+        <div class="pila pila--chica">
+          <p class="menor">
+            Condicional (${i.condicionales}) y Sin respuesta (${i.sinRespuesta}) siguen abiertas:
+            no cuentan como confirmación ni como baja. No continúa: ${i.noContinuan}.
+          </p>
+          ${tirasResumen(i.tiras)}
+        </div>`,
     })}`;
 
   return pagina({
     titulo: 'Inicio',
-    subtitulo: 'Reuniones, acuerdos y reconfirmación de clubes para 2027.',
+    subtitulo: 'Primero lo que está pendiente; los números del ciclo están al final.',
     ruta: '/',
     usuario,
     csrf,
@@ -186,7 +208,7 @@ function tirasResumen(t) {
 
   return html`
     ${ui.tabla({
-      clase: 'tabla--compacta tabla--numeros comparacion',
+      clase: 'tabla--compacta tabla--numeros comparacion tabla--angosta',
       columnas: ['Tiras del ciclo', 'Total', 'Cobertura'],
       filas,
     })}

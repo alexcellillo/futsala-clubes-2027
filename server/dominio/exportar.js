@@ -13,18 +13,33 @@ export const TABLAS = [
   'parametros',
   'historial',
   'conflicto',
+  'competencia',
+  'evento_calendario',
+  'evento_unidad',
+  'evento_responsable',
+  'unidad_responsable',
+  'reunion_bafi',
+  'club_liga',
 ];
+
+// Con qué entra cada uno no sale nunca de la base: ni el hash de la contraseña ni la cuenta
+// de Google. Quien restaure desde acá vuelve a entrar con un enlace y crea su contraseña.
+const RESERVADAS = { usuario: ['clave_hash', 'google_sub'] };
 
 export function datosDeTabla(tabla) {
   if (!TABLAS.includes(tabla)) return null;
-  return todos(`SELECT * FROM ${tabla}`);
+  const reservadas = RESERVADAS[tabla] || [];
+  return todos(`SELECT * FROM ${tabla}`).map((fila) => {
+    for (const columna of reservadas) delete fila[columna];
+    return fila;
+  });
 }
 
 /** Respaldo completo en JSON, apto para restaurar en otra instalación. */
 export function respaldoCompleto() {
   const tablas = {};
   for (const tabla of TABLAS) {
-    tablas[tabla] = todos(`SELECT * FROM ${tabla}`);
+    tablas[tabla] = datosDeTabla(tabla);
   }
   return {
     aplicacion: 'FUTSALA Reuniones 2027',

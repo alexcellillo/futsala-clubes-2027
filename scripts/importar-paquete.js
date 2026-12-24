@@ -593,6 +593,13 @@ function restaurarRespaldoPropio(tablas) {
       }
     }
 
+    insertarFilas('competencia', tablas.competencia);
+    insertarFilas('evento_calendario', tablas.evento_calendario);
+    insertarFilas('evento_unidad', tablas.evento_unidad);
+    insertarFilas('evento_responsable', tablas.evento_responsable);
+    insertarFilas('unidad_responsable', tablas.unidad_responsable);
+    insertarFilas('reunion_bafi', tablas.reunion_bafi);
+    insertarFilas('club_liga', tablas.club_liga);
     insertarFilas('historial', tablas.historial);
     insertarFilas('conflicto', tablas.conflicto);
   });

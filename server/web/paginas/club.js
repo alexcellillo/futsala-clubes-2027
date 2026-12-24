@@ -2,6 +2,10 @@ import { html, parrafos } from '../html.js';
 import * as ui from '../ui.js';
 import { pagina } from '../layout.js';
 import { fechaCorta, fechaHoraCorta } from '../../lib/fechas.js';
+import { nombreLiga } from '../../lib/ligas.js';
+import { cambiosDe, detalleDeCambios } from '../cambios.js';
+import { tarjetaLigas } from './ligas.js';
+import { tarjetaReuniones as tarjetaReunionesBafi } from './bafi.js';
 
 export function render({ usuario, csrf, avisos, datos }) {
   const { club, plan } = datos;
@@ -10,7 +14,7 @@ export function render({ usuario, csrf, avisos, datos }) {
 
   const contenido = plan
     ? conPlan({ usuario, csrf, datos, esDireccion, puedeEscribir })
-    : sinPlan({ csrf, datos, esDireccion });
+    : sinPlan({ csrf, datos, esDireccion, puedeEscribir });
 
   return pagina({
     titulo: club.nombre,
@@ -24,13 +28,14 @@ export function render({ usuario, csrf, avisos, datos }) {
   });
 }
 
-function sinPlan({ csrf, datos, esDireccion }) {
+function sinPlan({ csrf, datos, esDireccion, puedeEscribir }) {
   return html`
     ${ui.aviso('Este club todavía no tiene plan del ciclo 2026/2027.', {
       tono: 'aviso',
       titulo: 'Próximo paso',
     })}
-    ${datosDelClub({ csrf, datos, esDireccion })}
+    ${deLasDosLigas({ csrf, datos, puedeEscribir })}
+    ${datosDelClub({ csrf, datos, esDireccion, puedeEscribir })}
     ${esDireccion
       ? ui.tarjeta({
           titulo: 'Crear el plan del ciclo 2026/2027',
@@ -57,7 +62,15 @@ function sinPlan({ csrf, datos, esDireccion }) {
           }),
         })
       : ''}
-    ${tarjetaHistorial(datos.historial)}`;
+    ${tarjetaHistorial(datos)}`;
+}
+
+/** Lo que el club tiene con cualquiera de las dos ligas, haya o no plan de Futsala. */
+function deLasDosLigas({ csrf, datos, puedeEscribir }) {
+  const { club, ligas, reunionesBafi } = datos;
+  return html`
+    ${tarjetaLigas({ csrf, club, ligas, puedeEscribir })}
+    ${tarjetaReunionesBafi({ club, reuniones: reunionesBafi, puedeEscribir })}`;
 }
 
 function conPlan({ usuario, csrf, datos, esDireccion, puedeEscribir }) {
@@ -98,15 +111,17 @@ function conPlan({ usuario, csrf, datos, esDireccion, puedeEscribir }) {
 
     ${tarjetaReuniones({ csrf, datos, puedeEscribir, usuario })}
 
+    ${deLasDosLigas({ csrf, datos, puedeEscribir })}
+
     ${tarjetaTiras({ csrf, datos, esDireccion })}
 
     ${tarjetaReconfirmacion({ csrf, datos, esDireccion, puedeEscribir })}
 
     ${tarjetaCompromisos({ datos })}
 
-    ${datosDelClub({ csrf, datos, esDireccion })}
+    ${datosDelClub({ csrf, datos, esDireccion, puedeEscribir })}
 
-    ${tarjetaHistorial(datos.historial)}`;
+    ${tarjetaHistorial(datos)}`;
 }
 
 /** Los pasos del circuito, en el orden en que pasan de verdad. */
@@ -232,7 +247,7 @@ function tarjetaTiras({ csrf, datos, esDireccion }) {
     subtitulo: 'El ciclo entero en una fila: 2026 y 2027 son la planilla de venta tal cual, Acordado sale del acta de cada reunión y Final lo reconfirma el club.',
     cuerpo: html`
       ${ui.tabla({
-        clase: 'tabla--numeros comparacion',
+        clase: 'tabla--numeros comparacion apilada',
         columnas: ['Disciplina', '2026', '2027', 'Acordado', 'Final'],
         filas: detalles.length > 0 ? [...filas, totales] : [],
         vacioTexto: 'Todavía no hay disciplinas cargadas.',
@@ -431,6 +446,7 @@ function tarjetaReuniones({ csrf, datos, puedeEscribir, usuario }) {
             <div class="separador"></div>
             ${ui.detalleAbrible({
               titulo: 'Agendar reunión',
+              id: 'agendar',
               abierto: reuniones.length === 0,
               cuerpo: ui.formulario({
                 accion: `/planes/${plan.id}/reuniones`,
@@ -506,7 +522,7 @@ function tarjetaCompromisos({ datos }) {
       ${datos.compromisos.length === 0
         ? ui.vacio('No hay compromisos registrados.')
         : ui.tabla({
-            clase: 'tabla--compacta',
+            clase: 'tabla--compacta apilada',
             columnas: ['Compromiso', 'Parte', 'Responsable', 'Vence', 'Estado'],
             filas: [...abiertos, ...resueltos].map((t) => [
               html`${ui.enlace(`/reuniones/${t.reunion_id}#compromisos`, t.descripcion)}${
@@ -613,7 +629,7 @@ function tarjetaReconfirmacion({ csrf, datos, esDireccion, puedeEscribir }) {
   });
 }
 
-function datosDelClub({ csrf, datos, esDireccion }) {
+function datosDelClub({ csrf, datos, esDireccion, puedeEscribir }) {
   const { club } = datos;
   return ui.detalleAbrible({
     titulo: 'Datos del club',
@@ -661,7 +677,27 @@ function datosDelClub({ csrf, datos, esDireccion }) {
               })}
               <div style="align-self:end">${ui.boton('Guardar datos del club', { clase: 'boton boton--chico' })}</div>`,
           })
-        : ui.listaDatos(html`
+        : puedeEscribir
+          ? html`
+              ${ui.formulario({
+                accion: `/clubes/${club.id}/contacto`,
+                csrf,
+                version: club.version,
+                clase: 'formulario--filas',
+                cuerpo: html`
+                  ${ui.campo({ nombre: 'localidad', etiqueta: 'Localidad', valor: club.localidad })}
+                  ${ui.campo({ nombre: 'contacto_nombre', etiqueta: 'Contacto', valor: club.contacto_nombre })}
+                  ${ui.campo({ nombre: 'contacto_email', etiqueta: 'Correo', tipo: 'email', valor: club.contacto_email })}
+                  ${ui.campo({ nombre: 'contacto_telefono', etiqueta: 'Teléfono', valor: club.contacto_telefono })}
+                  <div style="align-self:end">${ui.boton('Guardar contacto', { clase: 'boton boton--chico' })}</div>`,
+              })}
+              <p class="menor">El resto de los datos del club lo cambia Dirección.</p>
+              ${ui.listaDatos(html`
+                ${ui.dato('Responsable', club.responsable_nombre)}
+                ${ui.dato('Prioridad', ui.etiquetaPrioridad(club.prioridad))}
+                ${ui.dato('Análisis 2026', club.analisis_url ? ui.enlace(club.analisis_url, 'Abrir enlace') : null)}
+              `)}`
+          : ui.listaDatos(html`
             ${ui.dato('Localidad', club.localidad)}
             ${ui.dato('Contacto', club.contacto_nombre)}
             ${ui.dato('Correo', club.contacto_email)}
@@ -673,25 +709,25 @@ function datosDelClub({ csrf, datos, esDireccion }) {
   });
 }
 
-function tarjetaHistorial(historial) {
+function tarjetaHistorial({ historial, personas }) {
   return ui.tarjeta({
     titulo: 'Historial',
     id: 'historial',
-    subtitulo: 'Solo se agrega: nadie edita ni borra eventos desde la aplicación.',
+    subtitulo: 'Lo de las dos ligas. Solo se agrega: nadie edita ni borra eventos desde la aplicación.',
     cuerpo:
       historial.length === 0
         ? ui.vacio('Todavía no hay eventos registrados para este club.')
         : html`
             ${ui.tabla({
-              clase: 'tabla--compacta',
+              clase: 'tabla--compacta apilada',
               columnas: ['Cuándo', 'Qué pasó', 'Quién', 'Motivo'],
               filas: historial.slice(0, 25).map((h) => [
                 ui.fechaHora(h.ocurrido_en),
-                html`${etiquetaEvento(h.tipo)}${
+                html`${tituloDeEvento(h)}${
                   h.estado_anterior || h.estado_posterior
                     ? html`<br><span class="menor">${h.estado_anterior || '—'} → ${h.estado_posterior || '—'}</span>`
                     : ''
-                }`,
+                }${detalleDeCambios(cambiosDe(h, personas))}`,
                 h.actor_nombre || '—',
                 h.motivo ? html`<span class="menor">${h.motivo}</span>` : '—',
               ]),
@@ -703,6 +739,7 @@ function tarjetaHistorial(historial) {
 const EVENTOS = {
   'club.creado': 'Club creado',
   'club.editado': 'Datos del club editados',
+  'club.contacto': 'Contacto del club cargado',
   'plan.creado': 'Plan del ciclo creado',
   'plan.editado': 'Plan editado',
   'plan.cerrado': 'Plan cerrado',
@@ -712,6 +749,7 @@ const EVENTOS = {
   'disciplina.editada': 'Disciplina editada',
   'reunion.creada': 'Reunión creada',
   'reunion.agenda': 'Agenda de la reunión editada',
+  'reunion.nota': 'Observación de la reunión editada',
   'reunion.programada': 'Reunión programada',
   'reunion.realizada': 'Reunión marcada como realizada',
   'reunion.cancelada': 'Reunión cancelada',
@@ -720,6 +758,7 @@ const EVENTOS = {
   'acta.devuelta': 'Acta devuelta para corregir',
   'acta.aprobada': 'Acta aprobada',
   'acta.reabierta': 'Acta reabierta',
+  'acuerdo.cargado': 'Lo acordado cargado en el acta',
   'compromiso.creado': 'Compromiso creado',
   'compromiso.editado': 'Compromiso editado',
   'compromiso.en_curso': 'Compromiso en curso',
@@ -732,13 +771,59 @@ const EVENTOS = {
   'reconfirmacion.confirmada': 'Continuidad confirmada',
   'reconfirmacion.no_continua': 'No continúa',
   'reconfirmacion.reabierta': 'Reconfirmación reabierta',
+  'reconfirmacion.reprogramada': 'Nueva fecha para reconfirmar',
+  'calendario.creado': 'Fecha agregada al calendario',
+  'calendario.editado': 'Fecha del calendario editada',
+  'calendario.movido': 'Fecha del calendario movida',
+  'calendario.cancelado': 'Fecha del calendario cancelada',
+  'calendario.reactivado': 'Fecha del calendario reactivada',
+  'competencia.creada': 'Competencia agregada',
+  'competencia.editada': 'Competencia editada',
+  'disponibilidad.agregada': 'Horario de disponibilidad agregado',
+  'disponibilidad.quitada': 'Horario de disponibilidad quitado',
+  'ausencia.agregada': 'Ausencia agregada',
+  'ausencia.quitada': 'Ausencia quitada',
+  'unidad.responsable_agregado': 'Responsable de unidad agregado',
+  'unidad.responsable_quitado': 'Responsable de unidad quitado',
+  'acceso.generado': 'Enlace de acceso generado',
+  'acceso.usado': 'Ingreso con enlace de acceso',
+  'acceso.anulado': 'Enlaces de acceso anulados',
+  'ingreso.clave': 'Ingreso con contraseña',
+  'ingreso.google': 'Ingreso con Google',
+  'ingreso.google_vinculado': 'Cuenta de Google vinculada',
+  'cuenta.clave_creada': 'Contraseña creada',
+  'cuenta.clave_cambiada': 'Contraseña cambiada',
+  'cuenta.google_vinculado': 'Cuenta de Google vinculada',
   'usuario.creado': 'Usuario creado',
   'usuario.acceso': 'Rol o acceso de usuario cambiado',
   'parametros.actualizados': 'Parámetros del ciclo actualizados',
+  'bafi.creada': 'BAFI · Reunión agendada',
+  'bafi.agenda': 'BAFI · Agenda de la reunión editada',
+  'bafi.acta': 'BAFI · Acta u observaciones editadas',
+  'bafi.realizada': 'BAFI · Reunión realizada',
+  'bafi.cancelada': 'BAFI · Reunión cancelada',
+  'liga.ofrecida': 'Liga ofrecida',
+  'liga.oferta_anulada': 'Oferta de liga anulada',
+  'liga.decidida': 'Liga definida',
+  'liga.decision_anulada': 'Definición de liga anulada',
+  'solicitud.rechazada': 'Solicitud de acceso rechazada',
   'conflicto.resuelto': 'Conflicto de datos resuelto',
   'importacion.realizada': 'Importación de datos',
 };
 
 export function etiquetaEvento(tipo) {
   return EVENTOS[tipo] || tipo;
+}
+
+/** El evento con nombre propio: de qué agenda viene y, si es de ligas, cuál. */
+export function tituloDeEvento(h) {
+  if (h.tipo.startsWith('liga.')) {
+    const { liga, agenda } = JSON.parse(h.datos_posteriores || '{}');
+    const nombre = nombreLiga(liga);
+    if (h.tipo === 'liga.ofrecida') return `${nombreLiga(agenda)} · Se le ofreció ${nombre}`;
+    if (h.tipo === 'liga.oferta_anulada') return `${nombreLiga(agenda)} · Se anuló la oferta de ${nombre}`;
+    return h.tipo === 'liga.decidida' ? `Liga definida: ${nombre}` : `Ya no está definida: ${nombre}`;
+  }
+  const deFutsala = h.tipo.startsWith('reunion.') || h.tipo.startsWith('acta.');
+  return `${deFutsala ? 'Futsala · ' : ''}${etiquetaEvento(h.tipo)}`;
 }

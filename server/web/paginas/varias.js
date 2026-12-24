@@ -2,7 +2,9 @@ import { html, parrafos } from '../html.js';
 import * as ui from '../ui.js';
 import { pagina } from '../layout.js';
 import { fechaCorta, fechaHoraCorta } from '../../lib/fechas.js';
-import { etiquetaEvento } from './club.js';
+import { etiquetaEvento, tituloDeEvento } from './club.js';
+import { cambiosDe, detalleDeCambios, sinCambios } from '../cambios.js';
+import { bloqueGoogle } from './ingreso.js';
 
 // --- Historial ---------------------------------------------------------------
 
@@ -23,6 +25,13 @@ export function historial({ usuario, csrf, avisos, datos }) {
             vacioTexto: 'Todos',
             opciones: datos.tipos.map((t) => ({ valor: t, texto: etiquetaEvento(t) })),
           })}
+          ${ui.seleccion({
+            nombre: 'persona',
+            etiqueta: 'Quién',
+            valor: datos.persona,
+            vacioTexto: 'Cualquiera',
+            opciones: [...datos.personas].map(([valor, texto]) => ({ valor, texto })),
+          })}
           <div class="acciones-fila" style="align-self:end">
             ${ui.boton('Filtrar', { clase: 'boton boton--secundario' })}
             ${ui.enlace('/historial', 'Limpiar', { clase: 'boton boton--texto' })}
@@ -30,16 +39,18 @@ export function historial({ usuario, csrf, avisos, datos }) {
         </form>`,
     })}
     ${ui.tarjeta({
-      titulo: `${datos.eventos.length} evento(s)`,
+      titulo: `${datos.total} evento(s)`,
       cuerpo:
         datos.eventos.length === 0
           ? ui.vacio('Todavía no hay eventos registrados.')
           : html`<ul class="lista-limpia">
               ${datos.eventos.map(
-                (h) => html`
+                (h) => {
+                  const cambios = cambiosDe(h, datos.personas);
+                  return html`
                   <li class="item">
                     <div class="fila-entre">
-                      <span class="item__titulo">${etiquetaEvento(h.tipo)}</span>
+                      <span class="item__titulo">${tituloDeEvento(h)}</span>
                       <span class="menor">${fechaHoraCorta(h.ocurrido_en)}</span>
                     </div>
                     <span class="item__meta">
@@ -48,20 +59,29 @@ export function historial({ usuario, csrf, avisos, datos }) {
                       ${h.estado_anterior || h.estado_posterior ? html`· ${h.estado_anterior || '—'} → ${h.estado_posterior || '—'}` : ''}
                     </span>
                     ${h.motivo ? html`<span class="item__meta">Motivo: ${h.motivo}</span>` : ''}
-                    ${h.datos_anteriores
+                    ${detalleDeCambios(cambios)}
+                    ${sinCambios(h) ? html`<span class="menor">Se guardó sin cambiar nada.</span>` : ''}
+                    ${h.datos_anteriores && h.datos_anteriores !== '{}' && cambios.length === 0 && !sinCambios(h)
                       ? ui.detalleAbrible({
                           titulo: 'Ver copia anterior guardada',
                           cuerpo: html`<pre class="mono texto-largo">${formatearJson(h.datos_anteriores)}</pre>`,
                         })
                       : ''}
-                  </li>`,
+                  </li>`;
+                },
               )}
-            </ul>`,
+            </ul>
+            ${ui.paginador({
+              numero: datos.numero,
+              paginas: datos.paginas,
+              nombre: 'Páginas del historial',
+              direccion: (n) => `/historial?${new URLSearchParams({ ...(datos.tipo ? { tipo: datos.tipo } : {}), ...(datos.persona ? { persona: datos.persona } : {}), pagina: n })}`,
+            })}`,
     })}`;
 
   return pagina({
     titulo: 'Historial',
-    subtitulo: 'Auditoría de aprobaciones, reaperturas y cambios de estado.',
+    subtitulo: 'Quién cambió qué y cuándo, en Futsala y en BAFI.',
     ruta: '/historial',
     usuario,
     csrf,
@@ -85,7 +105,12 @@ export function indicador({ usuario, csrf, avisos, datos }) {
   // Las columnas de identificador solo se muestran cuando sirven para abrir el registro.
   const enlazables = ['club_id', 'reunion_id', 'reconfirmacion_id', 'compromiso_id', 'conflicto_id'];
   const columnas =
-    filas.length > 0 ? Object.keys(filas[0]).filter((c) => !c.endsWith('_id') || enlazables.includes(c)) : [];
+    filas.length > 0
+      ? Object.keys(filas[0])
+          .filter((c) => !c.endsWith('_id') || enlazables.includes(c))
+          // Los enlaces van al final: en el teléfono cada tarjeta empieza por el nombre.
+          .sort((a, b) => a.endsWith('_id') - b.endsWith('_id'))
+      : [];
 
   const contenido = html`
     ${ui.aviso(descripcion, { tono: 'info' })}
@@ -95,7 +120,7 @@ export function indicador({ usuario, csrf, avisos, datos }) {
         filas.length === 0
           ? ui.vacio('No hay registros detrás de este número.')
           : ui.tabla({
-              clase: 'tabla--compacta',
+              clase: 'tabla--compacta apilada',
               columnas: columnas.map(encabezado),
               filas: filas.map((fila) =>
                 columnas.map((columna) => celda(columna, fila[columna], fila)),
@@ -172,10 +197,51 @@ function celda(columna, valor, fila) {
  */
 export function sesion({ usuario, csrf, avisos, datos }) {
   const contenido = html`
+    ${datos.personasDeEnsayo?.length > 0
+      ? ui.tarjeta({
+          titulo: 'Entrar a ensayo',
+          tono: 'acento',
+          subtitulo: 'Elegí con qué rol querés probar. No hace falta enlace ni contraseña.',
+          cuerpo: html`
+            <div class="ensayo-personas">
+              ${datos.personasDeEnsayo.map((p) =>
+                ui.formulario({
+                  accion: '/sesion/ensayo',
+                  csrf,
+                  cuerpo: html`
+                    <input type="hidden" name="usuario_id" value="${p.id}">
+                    ${ui.boton(p.nombre, { clase: p.rol === 'Direccion' ? 'boton' : 'boton boton--secundario' })}`,
+                }),
+              )}
+            </div>`,
+        })
+      : ''}
+
     ${ui.tarjeta({
       titulo: 'Entrar',
       tono: 'acento',
-      subtitulo: 'Uso interno de FUTSALA. Escribí el correo con el que estás cargado.',
+      subtitulo: 'Uso interno de FUTSALA.',
+      cuerpo: html`
+        ${ui.formulario({
+          accion: '/sesion/clave',
+          csrf,
+          clase: 'formulario--filas',
+          cuerpo: html`
+            ${ui.campo({ nombre: 'email', etiqueta: 'Tu correo', tipo: 'email', obligatorio: true, atributos: 'autocomplete="username" maxlength="100"' })}
+            ${ui.campo({ nombre: 'clave', etiqueta: 'Contraseña', tipo: 'password', obligatorio: true, atributos: 'autocomplete="current-password" maxlength="128"' })}
+            <div style="align-self:end">${ui.boton('Entrar', { clase: 'boton' })}</div>`,
+        })}
+        ${datos.firebase
+          ? html`<div class="separador"></div>${bloqueGoogle({ firebase: datos.firebase, csrf, accion: '/sesion/google' })}`
+          : ''}
+        <div class="separador"></div>
+        <p class="menor">¿Primera vez? ${ui.enlace('/registrarse', 'Creá tu cuenta')}: queda pendiente hasta que
+          Dirección la apruebe.</p>`,
+    })}
+
+    ${ui.tarjeta({
+      titulo: 'Entrar con un enlace de acceso',
+      subtitulo: 'Si todavía no creaste contraseña, o la olvidaste. Escribí el correo con el que estás cargado.',
       cuerpo: html`
         ${ui.formulario({
           accion: '/sesion',
@@ -193,8 +259,8 @@ export function sesion({ usuario, csrf, avisos, datos }) {
         })}
         <div class="separador"></div>
         <p class="menor">
-          No hay contraseñas. Se genera un enlace que sirve <strong>una sola vez</strong> y vence a
-          los ${datos.minutos} minutos. ${datos.comoLlega}
+          Se genera un enlace que sirve <strong>una sola vez</strong> y vence a los ${datos.minutos}
+          minutos. ${datos.comoLlega} Una vez adentro, creá tu contraseña desde Mi cuenta.
         </p>`,
     })}
 
@@ -202,7 +268,10 @@ export function sesion({ usuario, csrf, avisos, datos }) {
       titulo: 'Si no podés entrar',
       cuerpo: html`
         <ul>
-          <li>Pedile el enlace a Dirección: lo genera desde Administración.</li>
+          ${datos.local
+            ? html`<li>En esta máquina lo generás vos: <code>npm run acceso tu@correo</code> en la
+                carpeta de la aplicación.</li>`
+            : html`<li>Pedile el enlace a Dirección: lo genera desde Administración.</li>`}
           <li>Si el enlace venció o ya lo usaste, pedí uno nuevo: no se reciclan.</li>
           <li>Si tu usuario está inactivo, la aplicación no te deja entrar aunque tengas enlace.</li>
         </ul>`,
@@ -306,12 +375,19 @@ export function exportar({ usuario, csrf, avisos, datos }) {
         </ul>`,
     })}
     ${ui.tarjeta({
-      titulo: 'Copia del archivo de base',
-      cuerpo: html`
+      titulo: datos.rutaBase ? 'Copia del archivo de base' : 'Respaldo de la base',
+      cuerpo: datos.rutaBase
+        ? html`
         <p>
           Toda la información vive en un único archivo SQLite:
           <span class="mono">${datos.rutaBase}</span>. Copiarlo con la aplicación detenida
           es un respaldo completo; restaurarlo es volver a ponerlo en su lugar.
+        </p>`
+        : html`
+        <p>
+          La base vive en Cloudflare (SQLite de un Durable Object), que guarda los cambios de
+          los últimos 30 días y permite volver a cualquier momento de ese plazo. Además, cada
+          noche se baja una copia completa con <span class="mono">node scripts/nube.js respaldo</span>.
         </p>`,
     })}`;
 
@@ -369,7 +445,11 @@ export function error({ usuario, csrf, avisos, datos }) {
       cuerpo: html`
         ${parrafos(datos.mensaje)}
         ${datos.ayuda ? ui.aviso(datos.ayuda, { tono: 'info' }) : ''}
-        <div class="acciones-fila">${ui.enlace(datos.volverA || '/', 'Volver', { clase: 'boton' })}</div>`,
+        <div class="acciones-fila">${
+          usuario
+            ? ui.enlace(datos.volverA || '/', 'Volver', { clase: 'boton' })
+            : ui.enlace('/sesion', 'Ir al ingreso', { clase: 'boton' })
+        }</div>`,
     })}`;
   return pagina({ titulo: datos.titulo, ruta: '/', usuario, csrf, avisos, contenido });
 }

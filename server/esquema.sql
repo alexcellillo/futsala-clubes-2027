@@ -11,8 +11,33 @@ CREATE TABLE IF NOT EXISTS usuario (
   rol           TEXT NOT NULL CHECK (rol IN ('Direccion', 'Ayudante', 'Consulta')),
   activo        INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1)),
   creado_en     TEXT NOT NULL,
-  version       INTEGER NOT NULL DEFAULT 1
+  version       INTEGER NOT NULL DEFAULT 1,
+  -- Ingreso con contraseña propia (scrypt con sal individual; nunca la contraseña).
+  clave_hash    TEXT,
+  -- Identificador de la cuenta Google vinculada (verificada por Firebase).
+  google_sub    TEXT,
+  -- 'calendario': entra solo al calendario anual; no ve clubes, actas ni reuniones.
+  alcance       TEXT NOT NULL DEFAULT 'completo' CHECK (alcance IN ('completo', 'calendario'))
 );
+CREATE UNIQUE INDEX IF NOT EXISTS usuario_google_sub ON usuario(google_sub) WHERE google_sub IS NOT NULL;
+
+-- Pedidos de acceso de personas que se registraron solas (correo y contraseña, o Google).
+-- No dan ningún permiso: Dirección los aprueba eligiendo el rol, y recién ahí nace el
+-- usuario. Las filas no se borran: quedan como registro de quién pidió y quién resolvió.
+CREATE TABLE IF NOT EXISTS solicitud_acceso (
+  id              TEXT PRIMARY KEY,
+  email           TEXT NOT NULL CHECK (email = lower(trim(email)) AND length(email) >= 5),
+  nombre          TEXT NOT NULL CHECK (length(trim(nombre)) >= 2),
+  clave_hash      TEXT,
+  google_sub      TEXT,
+  estado          TEXT NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'aprobada', 'rechazada')),
+  creada_en       TEXT NOT NULL,
+  resuelta_en     TEXT,
+  resuelta_por_id TEXT REFERENCES usuario(id) ON DELETE RESTRICT,
+  usuario_id      TEXT REFERENCES usuario(id) ON DELETE RESTRICT,
+  CHECK (clave_hash IS NOT NULL OR google_sub IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS solicitud_pendiente_email ON solicitud_acceso(email) WHERE estado = 'pendiente';
 
 -- Enlaces de acceso de un solo uso. Reemplazan a la lista de identidades de prueba: para
 -- entrar hace falta un enlace que se generó para esa persona y que todavía no se usó.
@@ -571,3 +596,157 @@ CREATE TABLE IF NOT EXISTS ausencia (
 );
 
 CREATE INDEX IF NOT EXISTS ausencia_usuario_idx ON ausencia (usuario_id, desde);
+
+-- ---------------------------------------------------------------------------
+-- Calendario anual, comun a las unidades de negocio.
+-- Los codigos de unidad estan en server/lib/unidades.js; los valida el dominio, para que
+-- sumar una unidad no obligue a reconstruir tablas.
+-- ---------------------------------------------------------------------------
+
+-- Las competencias y su color, que pinta la fecha en el calendario. No se borran: se
+-- dejan de usar (activa = 0).
+CREATE TABLE IF NOT EXISTS competencia (
+  id        TEXT PRIMARY KEY,
+  nombre    TEXT NOT NULL UNIQUE CHECK (length(trim(nombre)) >= 2),
+  unidad    TEXT NOT NULL,
+  color     TEXT NOT NULL CHECK (length(color) = 7 AND color GLOB '#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'),
+  activa    INTEGER NOT NULL DEFAULT 1 CHECK (activa IN (0, 1)),
+  creado_en TEXT NOT NULL,
+  version   INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS evento_calendario (
+  id                 TEXT PRIMARY KEY,
+  temporada          INTEGER NOT NULL CHECK (temporada BETWEEN 2020 AND 2100),
+  unidad             TEXT NOT NULL,
+  titulo             TEXT NOT NULL CHECK (length(trim(titulo)) >= 2),
+  competencia_id     TEXT REFERENCES competencia(id) ON DELETE RESTRICT,
+  tipo               TEXT NOT NULL CHECK (tipo IN ('Competencia', 'Evento', 'Viaje', 'Cursada', 'Vencimiento', 'Receso', 'Otro')),
+  desde              TEXT NOT NULL CHECK (desde GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'),
+  hasta              TEXT NOT NULL CHECK (hasta GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'),
+  -- 'mes': solo se sabe en que meses cae. No se dibuja en un dia para no inventar una fecha.
+  precision          TEXT NOT NULL DEFAULT 'dia' CHECK (precision IN ('dia', 'mes')),
+  hora               TEXT CHECK (hora IS NULL OR hora GLOB '[0-2][0-9]:[0-5][0-9]'),
+  estado             TEXT NOT NULL DEFAULT 'Estimativa' CHECK (estado IN ('Estimativa', 'Confirmada', 'Cancelada')),
+  sede               TEXT,
+  responsable        TEXT,
+  notas              TEXT,
+  motivo_cancelacion TEXT,
+  creado_por_id      TEXT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+  creado_en          TEXT NOT NULL,
+  version            INTEGER NOT NULL DEFAULT 1,
+  CHECK (hasta >= desde),
+  CHECK (estado <> 'Confirmada' OR precision = 'dia'),
+  CHECK (estado <> 'Cancelada' OR length(trim(motivo_cancelacion)) > 0)
+);
+
+CREATE INDEX IF NOT EXISTS evento_calendario_fechas_idx ON evento_calendario (desde, hasta);
+
+CREATE TRIGGER IF NOT EXISTS evento_calendario_sin_borrar BEFORE DELETE ON evento_calendario
+BEGIN
+  SELECT RAISE(ABORT, 'Las fechas del calendario no se borran: se cancelan con motivo');
+END;
+
+-- Otras unidades a las que la fecha tambien les importa, ademas de la duena.
+CREATE TABLE IF NOT EXISTS evento_unidad (
+  evento_id  TEXT NOT NULL REFERENCES evento_calendario(id) ON DELETE RESTRICT,
+  unidad     TEXT NOT NULL,
+  PRIMARY KEY (evento_id, unidad)
+);
+
+-- A cargo de que la fecha salga: una o mas personas con usuario. No da permiso para
+-- editarla. La columna `responsable` queda para quien no tiene usuario.
+CREATE TABLE IF NOT EXISTS evento_responsable (
+  evento_id  TEXT NOT NULL REFERENCES evento_calendario(id) ON DELETE RESTRICT,
+  usuario_id TEXT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+  PRIMARY KEY (evento_id, usuario_id)
+);
+
+CREATE INDEX IF NOT EXISTS evento_responsable_usuario_idx ON evento_responsable (usuario_id);
+
+-- Quien carga y edita las fechas de cada unidad, ademas de Direccion.
+CREATE TABLE IF NOT EXISTS unidad_responsable (
+  unidad     TEXT NOT NULL,
+  usuario_id TEXT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+  creado_en  TEXT NOT NULL,
+  PRIMARY KEY (unidad, usuario_id)
+);
+
+-- ---------------------------------------------------------------------------
+-- Agenda de BAFI. Va en su propia tabla y no en `reunion`: la reconfirmacion de Futsala
+-- toma la ultima acta aprobada del plan, y un acta de BAFI ahi ocuparia ese lugar.
+-- El club es el mismo para las dos ligas.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS reunion_bafi (
+  id                   TEXT PRIMARY KEY,
+  club_id              TEXT NOT NULL REFERENCES club(id) ON DELETE RESTRICT,
+  inicio               TEXT NOT NULL,
+  fin                  TEXT NOT NULL,
+  lugar                TEXT,
+  modalidad            TEXT NOT NULL DEFAULT 'En la liga'
+                         CHECK (modalidad IN ('En la liga', 'En el club', 'Llamada')),
+  estado               TEXT NOT NULL DEFAULT 'Programada'
+                         CHECK (estado IN ('Programada', 'Realizada', 'Cancelada')),
+  -- Mismos nombres que en `reunion`: quien la tiene, quien acompana y quien toma nota.
+  director1_id         TEXT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+  director2_id         TEXT REFERENCES usuario(id) ON DELETE RESTRICT,
+  acta_responsable_id  TEXT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+  nota                 TEXT,
+  delegados_presentes  TEXT,
+  acta                 TEXT,
+  proximo_paso         TEXT,
+  fecha_recontacto     TEXT,
+  motivo_cancelacion   TEXT,
+  creado_en            TEXT NOT NULL,
+  creado_por_id        TEXT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+  version              INTEGER NOT NULL DEFAULT 1,
+  CHECK (fin > inicio),
+  CHECK (director2_id IS NULL OR director1_id <> director2_id),
+  CHECK (modalidad <> 'En el club' OR lugar IS NOT NULL),
+  CHECK (estado <> 'Realizada' OR (delegados_presentes IS NOT NULL AND acta IS NOT NULL)),
+  CHECK (estado <> 'Cancelada' OR motivo_cancelacion IS NOT NULL)
+);
+
+CREATE INDEX IF NOT EXISTS reunion_bafi_club_idx ON reunion_bafi (club_id);
+CREATE INDEX IF NOT EXISTS reunion_bafi_inicio_idx ON reunion_bafi (inicio);
+
+CREATE TRIGGER IF NOT EXISTS reunion_bafi_club_fijo BEFORE UPDATE OF club_id ON reunion_bafi
+WHEN NEW.club_id <> OLD.club_id
+BEGIN
+  SELECT RAISE(ABORT, 'Una reunion de BAFI no cambia de club');
+END;
+
+CREATE TRIGGER IF NOT EXISTS reunion_bafi_sin_borrar BEFORE DELETE ON reunion_bafi
+BEGIN
+  SELECT RAISE(ABORT, 'Las reuniones de BAFI no se borran: se cancelan con motivo');
+END;
+
+-- En que liga juega cada club: lo que se le ofrecio en una reunion, de Futsala o de BAFI, y
+-- lo que se decidio. Puede ser mas de una. No se borra: se anula y queda quien lo hizo.
+CREATE TABLE IF NOT EXISTS club_liga (
+  id               TEXT PRIMARY KEY,
+  club_id          TEXT NOT NULL REFERENCES club(id) ON DELETE RESTRICT,
+  anio             INTEGER NOT NULL CHECK (anio BETWEEN 2020 AND 2100),
+  liga             TEXT NOT NULL CHECK (liga IN ('liga', 'bafi', 'afa')),
+  estado           TEXT NOT NULL CHECK (estado IN ('Ofrecida', 'Decidida')),
+  -- De donde sale una oferta: una sola de las dos.
+  reunion_id       TEXT REFERENCES reunion(id) ON DELETE RESTRICT,
+  reunion_bafi_id  TEXT REFERENCES reunion_bafi(id) ON DELETE RESTRICT,
+  creado_en        TEXT NOT NULL,
+  creado_por_id    TEXT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+  anulado_en       TEXT,
+  anulado_por_id   TEXT REFERENCES usuario(id) ON DELETE RESTRICT,
+  CHECK ((estado = 'Ofrecida') = ((reunion_id IS NULL) <> (reunion_bafi_id IS NULL))),
+  CHECK (estado = 'Ofrecida' OR (reunion_id IS NULL AND reunion_bafi_id IS NULL)),
+  CHECK ((anulado_en IS NULL) = (anulado_por_id IS NULL))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS club_liga_vigente
+  ON club_liga (club_id, anio, liga, estado, IFNULL(reunion_id, ''), IFNULL(reunion_bafi_id, ''))
+  WHERE anulado_en IS NULL;
+
+CREATE TRIGGER IF NOT EXISTS club_liga_sin_borrar BEFORE DELETE ON club_liga
+BEGIN
+  SELECT RAISE(ABORT, 'La liga de un club no se borra: se anula');
+END;

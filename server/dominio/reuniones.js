@@ -159,7 +159,7 @@ export function clubesConReuniones() {
 /**
  * Reuniones no canceladas que se cruzan con este horario y comparten alguna persona.
  * La comparación usa el bloque con traslado, así una visita a un club no se encadena
- * con otra reunión pegada.
+ * con otra reunión pegada. Mira las dos agendas: una misma persona puede estar en ambas.
  */
 export function superposiciones({
   inicio,
@@ -180,11 +180,18 @@ export function superposiciones({
 
   return todos(
     `SELECT m.id, m.inicio, m.fin, m.estado, m.modalidad, m.director1_id, m.director2_id,
-            m.acta_responsable_id, c.nombre AS club_nombre,
+            m.acta_responsable_id, m.agenda, c.nombre AS club_nombre,
             d1.nombre AS director1_nombre, d2.nombre AS director2_nombre, ar.nombre AS acta_responsable_nombre
-     FROM reunion m
-     JOIN plan p ON p.id = m.plan_id
-     JOIN club c ON c.id = p.club_id
+     FROM (
+       SELECT r.id, r.inicio, r.fin, r.estado, r.modalidad, r.director1_id, r.director2_id,
+              r.acta_responsable_id, p.club_id, 'liga' AS agenda
+       FROM reunion r JOIN plan p ON p.id = r.plan_id
+       UNION ALL
+       SELECT b.id, b.inicio, b.fin, b.estado, b.modalidad, b.director1_id, b.director2_id,
+              b.acta_responsable_id, b.club_id, 'bafi'
+       FROM reunion_bafi b
+     ) m
+     JOIN club c ON c.id = m.club_id
      LEFT JOIN usuario d1 ON d1.id = m.director1_id
      LEFT JOIN usuario d2 ON d2.id = m.director2_id
      LEFT JOIN usuario ar ON ar.id = m.acta_responsable_id
@@ -372,7 +379,7 @@ export function editarAgenda(actor, reunionId, datos) {
   });
 }
 
-function leerAgenda(datos) {
+export function leerAgenda(datos, { rolesDeQuienLaTiene = ['Direccion'] } = {}) {
   // La reunión se agenda con fecha y hora de inicio; el fin sale de cuánto dura según
   // dónde se haga, así nadie tiene que calcularlo a mano.
   const modalidadElegida = v.opcion(datos.modalidad || 'En la liga', MODALIDADES, 'El lugar de la reunión');
@@ -391,7 +398,7 @@ function leerAgenda(datos) {
   const director1 = v.texto(datos.director1_id);
   const director2 = v.texto(datos.director2_id);
   if (director1 && director2 && director1 === director2) {
-    throw new ErrorNegocio('Si acompaña una segunda Dirección tiene que ser otra persona.', {
+    throw new ErrorNegocio('Quien acompaña tiene que ser otra persona.', {
       campo: 'director2_id',
     });
   }
@@ -399,8 +406,8 @@ function leerAgenda(datos) {
     throw new ErrorNegocio('Elegí primero quién tiene la reunión.', { campo: 'director1_id' });
   }
   for (const [id, etiqueta, rolesPermitidos] of [
-    [director1, 'Quien tiene la reunión', ['Direccion']],
-    [director2, 'La Dirección que acompaña', ['Direccion']],
+    [director1, 'Quien tiene la reunión', rolesDeQuienLaTiene],
+    [director2, 'Quien acompaña', rolesDeQuienLaTiene],
     [v.texto(datos.acta_responsable_id), 'Quien toma nota', ['Direccion', 'Ayudante']],
   ]) {
     if (!id) continue;
@@ -663,6 +670,9 @@ export function guardarActa(actor, reunionId, datos) {
       reunionId,
       estadoAnterior: reunion.acta_estado,
       estadoPosterior: guardado.acta_estado,
+      // Qué decía antes: guardar el acta la pisa, y esta es la única copia.
+      datosAnteriores: Object.fromEntries(Object.keys(campos).map((c) => [c, reunion[c]])),
+      datosPosteriores: campos,
     });
     return guardado;
   });

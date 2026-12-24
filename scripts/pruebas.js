@@ -27,6 +27,8 @@ const { registrar } = await import('../server/dominio/registro.js');
 const { registrarConflicto } = await import('../server/dominio/conflictos.js');
 const accesos = await import('../server/dominio/accesos.js');
 const disponibilidad = await import('../server/dominio/disponibilidad.js');
+const tunel = await import('../server/lib/tunel.js');
+const entrega = await import('../server/lib/entrega.js');
 
 abrirBase();
 
@@ -1924,6 +1926,1020 @@ rechaza(
   () => ejecutar(`UPDATE club SET prioridad = '' WHERE id = ?`, clubPrio.id),
   'CHECK|constraint',
 );
+
+seccion('21. Publicar con Cloudflare Tunnel desde una máquina propia');
+
+ok('Sin nada, escucha solo en esta máquina', tunel.interfazDe({}) === '127.0.0.1');
+ok('En modo público sin más, escucha en todas (Docker)', tunel.interfazDe({ FUTSALA_PUBLICO: '1' }) === '0.0.0.0');
+ok(
+  'En modo público con túnel, escucha solo en esta máquina',
+  tunel.interfazDe({ FUTSALA_PUBLICO: '1', FUTSALA_INTERFAZ: '127.0.0.1' }) === '127.0.0.1',
+);
+
+ok('El dominio solo se completa con https', tunel.direccionPublica('reuniones.ejemplo.com.ar') === 'https://reuniones.ejemplo.com.ar');
+ok('La barra final se descarta', tunel.direccionPublica('https://reuniones.ejemplo.com.ar/') === 'https://reuniones.ejemplo.com.ar');
+ok('Por http no sirve: el enlace de acceso viajaría sin cifrar', tunel.direccionPublica('http://reuniones.ejemplo.com.ar') === null);
+ok('Con una ruta no sirve', tunel.direccionPublica('https://ejemplo.com.ar/reuniones') === null);
+ok('localhost no es una dirección pública', tunel.direccionPublica('https://localhost') === null);
+ok('Una IP suelta tampoco', tunel.direccionPublica('https://192.168.0.10') === null);
+ok('Vacío tampoco', tunel.direccionPublica('') === null);
+
+const entornoTunel = {
+  FUTSALA_PUBLICO: '1',
+  FUTSALA_PROXY: '1',
+  FUTSALA_INTERFAZ: '127.0.0.1',
+  FUTSALA_BASE_URL: 'https://reuniones.ejemplo.com.ar',
+  FUTSALA_SECRETO: 'x'.repeat(64),
+};
+ok('La configuración completa del túnel no tiene problemas', tunel.problemasDelTunel(entornoTunel).length === 0);
+for (const [quitar, tema] of [
+  ['FUTSALA_PUBLICO', 'PUBLICO'],
+  ['FUTSALA_PROXY', 'PROXY'],
+  ['FUTSALA_SECRETO', 'SECRETO'],
+  ['FUTSALA_BASE_URL', 'BASE_URL'],
+]) {
+  const sin = { ...entornoTunel };
+  delete sin[quitar];
+  const problemas = tunel.problemasDelTunel(sin);
+  ok(`Sin ${quitar} no arranca, y dice qué falta`, problemas.length === 1 && problemas[0].includes(tema));
+}
+ok(
+  'Un secreto corto no alcanza',
+  tunel.problemasDelTunel({ ...entornoTunel, FUTSALA_SECRETO: 'corto' }).some((p) => p.includes('SECRETO')),
+);
+ok(
+  'Escuchando en todas las interfaces no arranca detrás del túnel',
+  tunel.problemasDelTunel({ ...entornoTunel, FUTSALA_INTERFAZ: '0.0.0.0' }).some((p) => p.includes('INTERFAZ')),
+);
+ok(
+  'Ni sin decir dónde escuchar: en modo público eso sería todas',
+  tunel.problemasDelTunel({ ...entornoTunel, FUTSALA_INTERFAZ: '' }).some((p) => p.includes('INTERFAZ')),
+);
+
+seccion('22. La pantalla de acceso dice dónde aparece el enlace');
+
+ok('En esta máquina sola, la pantalla lo sabe', entrega.soloEnEstaMaquina({}) === true);
+ok('Abierta a la red local, no', entrega.soloEnEstaMaquina({ FUTSALA_RED: '1' }) === false);
+ok('Publicada en un servidor, no', entrega.soloEnEstaMaquina({ FUTSALA_PUBLICO: '1' }) === false);
+ok(
+  'Publicada con túnel tampoco, aunque escuche en 127.0.0.1',
+  entrega.soloEnEstaMaquina({ FUTSALA_PUBLICO: '1', FUTSALA_INTERFAZ: '127.0.0.1' }) === false,
+);
+ok(
+  'En esta máquina dice que el enlace aparece en la ventana de la aplicación',
+  /ventana donde corre/.test(entrega.comoLlega({})) && entrega.comoLlega({}).includes(entrega.REGISTRO),
+);
+ok('En esta máquina no manda a esperar a Dirección', !/Dirección te lo pasa/.test(entrega.comoLlega({})));
+ok('Publicada, Dirección sigue siendo quien lo pasa', /Dirección te lo pasa/.test(entrega.comoLlega({ FUTSALA_PUBLICO: '1' })));
+ok('Publicada, no muestra dónde está el registro', !entrega.comoLlega({ FUTSALA_PUBLICO: '1' }).includes(entrega.REGISTRO));
+
+seccion('23. La sesión dura 365 días, y lo controla el servidor');
+
+{
+  const auth = await import('../server/auth.js');
+  const alguien = uno('SELECT * FROM usuario WHERE activo = 1 LIMIT 1');
+  const valorDe = (cookie) => cookie.split(';')[0].split('=').slice(1).join('=');
+  const conCookie = (cookie) => auth.usuarioDeSesion({ [cookie.split('=')[0]]: valorDe(cookie) });
+  const firmadaHace = (dias) => {
+    const real = Date.now;
+    Date.now = () => real() - dias * 24 * 60 * 60 * 1000;
+    try {
+      return auth.cookieSesion(alguien.id, { seguro: true });
+    } finally {
+      Date.now = real;
+    }
+  };
+
+  ok('El navegador la guarda 365 días', auth.cookieSesion(alguien.id).includes(`Max-Age=${60 * 60 * 24 * 365}`));
+  ok('Recién firmada, entra', conCookie(auth.cookieSesion(alguien.id))?.id === alguien.id);
+  ok('A los 364 días todavía entra', conCookie(firmadaHace(364))?.id === alguien.id);
+  ok('A los 366 días no entra, aunque el navegador la siga mandando', conCookie(firmadaHace(366)) === null);
+  ok('Con fecha futura no entra', conCookie(firmadaHace(-1)) === null);
+  const cuerpoFalso = valorDe(auth.cookieSesion(alguien.id)).split('.');
+  cuerpoFalso[1] = String(Date.now() + 1);
+  ok('Cambiarle la fecha a mano rompe la firma', auth.usuarioDeSesion({ futsala_sesion: cuerpoFalso.join('.') }) === null);
+}
+
+// --- 24. Correo y contraseña, Google y solicitudes de acceso -----------------
+
+seccion('24. Correo y contraseña, Google (Firebase) y solicitudes de acceso');
+{
+  const ingreso = await import('../server/dominio/ingreso.js');
+  const firebase = await import('../server/lib/firebase.js');
+  const { generateKeyPairSync, sign: firmarRsa } = await import('node:crypto');
+  const auth = await import('../server/auth.js');
+  const clave = 'Piloto123!';
+
+  // Registro: queda pendiente y no crea usuario.
+  const antes = uno('SELECT count(*) AS n FROM usuario').n;
+  const s1 = ingreso.registrarse({ nombre: 'Persona Nueva', email: 'Nueva@Example.invalid', clave, repetir: clave });
+  ok('Registrarse deja una solicitud pendiente', s1.estado === 'pendiente' && s1.email === 'nueva@example.invalid');
+  ok('Registrarse no crea usuario ni da permisos', uno('SELECT count(*) AS n FROM usuario').n === antes);
+  ok('La contraseña no se guarda en claro', s1.clave_hash.startsWith('scrypt$') && !s1.clave_hash.includes(clave));
+  rechaza('Dos solicitudes pendientes con el mismo correo', () =>
+    ingreso.registrarse({ nombre: 'Otra', email: 'nueva@example.invalid', clave, repetir: clave }), 'pendiente');
+  rechaza('No se registra un correo que ya tiene usuario', () =>
+    ingreso.registrarse({ nombre: 'Copia', email: colab.email, clave, repetir: clave }), 'ya tiene usuario');
+  rechaza('Contraseña sin signo', () =>
+    ingreso.registrarse({ nombre: 'Débil', email: 'debil@example.invalid', clave: 'Piloto123', repetir: 'Piloto123' }), 'signo');
+  rechaza('Contraseña corta', () =>
+    ingreso.registrarse({ nombre: 'Corta', email: 'corta@example.invalid', clave: 'P1!', repetir: 'P1!' }), '8');
+  rechaza('Las dos contraseñas tienen que coincidir', () =>
+    ingreso.registrarse({ nombre: 'Distinta', email: 'distinta@example.invalid', clave, repetir: 'Otra123!' }), 'no coinciden');
+
+  rechaza('Pendiente: con su contraseña no entra todavía', () =>
+    ingreso.ingresarConClave({ email: 'nueva@example.invalid', clave }), 'pendiente');
+  rechaza('Contraseña equivocada', () =>
+    ingreso.ingresarConClave({ email: 'nueva@example.invalid', clave: 'Otra123!' }), 'incorrectos');
+  rechaza('Correo inexistente: mismo mensaje que contraseña equivocada', () =>
+    ingreso.ingresarConClave({ email: 'nadie@example.invalid', clave }), 'incorrectos');
+
+  // Aprobación.
+  rechaza('Solo Dirección aprueba', () => ingreso.aprobar(colab, s1.id, { rol: 'Ayudante' }), 'Dirección');
+  rechaza('El rol tiene que ser válido', () => ingreso.aprobar(dir1, s1.id, { rol: 'Admin' }), 'rol');
+  const aprobado = ingreso.aprobar(dir1, s1.id, { rol: 'Ayudante' });
+  ok('Aprobar crea el usuario activo con el rol elegido', aprobado.rol === 'Ayudante' && aprobado.activo === 1);
+  ok('La solicitud queda aprobada y apunta al usuario', uno('SELECT * FROM solicitud_acceso WHERE id = ?', s1.id).usuario_id === aprobado.id);
+  ok('Aprobado, entra con su correo y contraseña', ingreso.ingresarConClave({ email: 'NUEVA@example.invalid', clave }).id === aprobado.id);
+  rechaza('Una solicitud resuelta no se vuelve a resolver', () => ingreso.rechazar(dir1, s1.id), 'ya se resolvió');
+  ok('La aprobación queda en el historial', !!uno(`SELECT id FROM historial WHERE entidad_id = ? AND tipo = 'usuario.creado'`, aprobado.id));
+
+  const s2 = ingreso.registrarse({ nombre: 'Rechazable', email: 'rechazo@example.invalid', clave, repetir: clave });
+  ingreso.rechazar(dir1, s2.id);
+  rechaza('Rechazada, no entra', () => ingreso.ingresarConClave({ email: 'rechazo@example.invalid', clave }), 'incorrectos');
+
+  // Mi cuenta: contraseña.
+  rechaza('Cambiar la contraseña exige la actual', () =>
+    ingreso.cambiarClave(aprobado, { actual: 'Mala123!', clave: 'Nueva456!', repetir: 'Nueva456!' }), 'actual');
+  ingreso.cambiarClave(aprobado, { actual: clave, clave: 'Nueva456!', repetir: 'Nueva456!' });
+  ok('Con la actual, la cambia', ingreso.ingresarConClave({ email: aprobado.email, clave: 'Nueva456!' }).id === aprobado.id);
+  ingreso.cambiarClave(colab2, { clave, repetir: clave });
+  ok('Quien entró por enlace crea su primera contraseña', ingreso.ingresarConClave({ email: colab2.email, clave }).id === colab2.id);
+  rechaza('Usuario inactivo no entra aunque la contraseña sea correcta', () => {
+    ejecutar('UPDATE usuario SET clave_hash = ? WHERE id = ?', ingreso.hashClave(clave), inactivo.id);
+    ingreso.ingresarConClave({ email: inactivo.email, clave });
+  }, 'inactivo');
+
+  // Firebase: token firmado con una clave de prueba.
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  firebase.usarClavesDePrueba(new Map([['k1', publicKey]]));
+  const proyecto = 'futsala-prueba';
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const token = ({ email, sub, aud = proyecto, proveedor = 'google.com', clavePrivada = privateKey }) => {
+    const s = Math.floor(Date.now() / 1000);
+    const cuerpo = `${b64({ alg: 'RS256', kid: 'k1', typ: 'JWT' })}.${b64({
+      iss: `https://securetoken.google.com/${aud}`, aud, sub: `uid-${sub}`, iat: s, exp: s + 3600,
+      auth_time: s, email, email_verified: true, name: 'Persona Google',
+      firebase: { sign_in_provider: proveedor, identities: { 'google.com': [sub], email: [email] } },
+    })}`;
+    return `${cuerpo}.${firmarRsa('RSA-SHA256', Buffer.from(cuerpo), clavePrivada).toString('base64url')}`;
+  };
+  const ident = await firebase.verificarToken(token({ email: 'g@example.invalid', sub: 'g-1' }), proyecto);
+  ok('Token de Firebase válido: devuelve la identidad Google', ident?.sub === 'g-1' && ident.email === 'g@example.invalid');
+  ok('Token de otro proyecto: no sirve', (await firebase.verificarToken(token({ email: 'g@example.invalid', sub: 'g-1', aud: 'otro' }), proyecto)) === null);
+  const otraClave = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
+  ok('Token firmado con otra clave: no sirve', (await firebase.verificarToken(token({ email: 'g@example.invalid', sub: 'g-1', clavePrivada: otraClave }), proyecto)) === null);
+  ok('Token de otro proveedor (no Google): no sirve', (await firebase.verificarToken(token({ email: 'g@example.invalid', sub: 'g-1', proveedor: 'password' }), proyecto)) === null);
+  ok('Basura en lugar de token: no sirve', (await firebase.verificarToken('a.b.c', proyecto)) === null);
+
+  // Desafío de un solo uso.
+  const valorCookie = (c) => c.split(';')[0].slice(c.indexOf('=') + 1);
+  const cookies = { futsala_google: valorCookie(firebase.cookieDesafio()) };
+  ok('Ingreso posterior al desafío: vale', firebase.desafioCumplido(cookies, { ingresoEn: Date.now() }));
+  ok('El mismo desafío no sirve dos veces', !firebase.desafioCumplido(cookies, { ingresoEn: Date.now() }));
+  const otra = { futsala_google: valorCookie(firebase.cookieDesafio()) };
+  ok('Ingreso en Google anterior al desafío (token viejo): no vale', !firebase.desafioCumplido(otra, { ingresoEn: Date.now() - 30 * 60000 }));
+  const [marca, azar] = otra.futsala_google.split('.');
+  ok('Desafío con firma falsa: no vale', !firebase.desafioCumplido({ futsala_google: `${marca}.${azar}.falsa` }, { ingresoEn: Date.now() }));
+
+  // Ingreso con Google.
+  const g = (email, sub) => ({ sub, email, nombre: 'Persona Google', ingresoEn: Date.now() });
+  ok('Correo desconocido: queda como solicitud pendiente', ingreso.ingresarConGoogle(g('g@example.invalid', 'g-1')).pendiente === true);
+  ok('Volver a intentar no duplica la solicitud', ingreso.ingresarConGoogle(g('g@example.invalid', 'g-1')).pendiente === true
+    && uno(`SELECT count(*) AS n FROM solicitud_acceso WHERE email = 'g@example.invalid'`).n === 1);
+  const sg = ingreso.solicitudPendiente('g@example.invalid');
+  const ug = ingreso.aprobar(dir1, sg.id, { rol: 'Consulta' });
+  ok('Aprobado, entra con Google', ingreso.ingresarConGoogle(g('g@example.invalid', 'g-1')).usuario?.id === ug.id);
+  ok('Dado de alta por Dirección y sin contraseña: Google con su correo lo vincula',
+    ingreso.ingresarConGoogle(g(consulta.email, 'c-1')).usuario?.id === consulta.id
+      && uno('SELECT google_sub FROM usuario WHERE id = ?', consulta.id).google_sub === 'c-1');
+  rechaza('Con contraseña creada, coincidir el correo no alcanza', () => ingreso.ingresarConGoogle(g(colab2.email, 'x-1')), 'contraseña');
+  rechaza('Otra cuenta Google con un correo ya vinculado', () => ingreso.ingresarConGoogle(g(consulta.email, 'otra-cuenta')), 'otra cuenta');
+  ejecutar('UPDATE usuario SET activo = 0 WHERE id = ?', ug.id);
+  rechaza('Inactivo no entra con Google', () => ingreso.ingresarConGoogle(g('g@example.invalid', 'g-1')), 'inactivo');
+
+  // Vincular desde Mi cuenta.
+  rechaza('Vincular exige la contraseña actual', () => ingreso.vincularGoogle(colab2, g(colab2.email, 'x-1'), 'Mala123!'), 'contraseña');
+  rechaza('Vincular exige el mismo correo', () => ingreso.vincularGoogle(colab2, g('otro@example.invalid', 'x-1'), clave), 'mismo correo');
+  rechaza('Una cuenta Google ya usada no se vincula a otro', () => ingreso.vincularGoogle(colab2, g(colab2.email, 'c-1'), clave), 'otro usuario');
+  ingreso.vincularGoogle(colab2, g(colab2.email, 'x-1'), clave);
+  ok('Vinculado, entra con Google y conserva su contraseña',
+    ingreso.ingresarConGoogle(g(colab2.email, 'x-1')).usuario?.id === colab2.id
+      && ingreso.ingresarConClave({ email: colab2.email, clave }).id === colab2.id);
+
+  ok('Sin variables FUTSALA_FIREBASE_*, Google queda apagado', firebase.configuracion({}) === null);
+  ok('La sesión sigue siendo la misma cookie firmada',
+    auth.usuarioDeSesion({ futsala_sesion: valorCookie(auth.cookieSesion(colab2.id)) })?.id === colab2.id);
+}
+
+seccion('25. Lo que hacía falta para el uso diario');
+
+{
+  // Quien nunca cargó horarios no recibe el aviso de "fuera de horario" en cada reunión.
+  const martes = sumarDias(lunesDe(hoy()), 8);
+  ok(
+    'Sin horarios cargados nunca, no avisa fuera de horario',
+    disponibilidad.revisar(dir2.id, `${martes}T19:00`, `${martes}T20:00`).disponible === true,
+  );
+  disponibilidad.agregarAusencia(dir2, { desde: martes, hasta: martes, motivo: 'Viaje' });
+  ok(
+    'Pero una ausencia cargada se sigue avisando',
+    disponibilidad.revisar(dir2.id, `${martes}T19:00`, `${martes}T20:00`).motivo?.includes('Viaje'),
+  );
+
+  // Una reunión que ya terminó y sigue programada no es "próxima": es algo por resolver.
+  const clubPasada = clubes.crear(dir1, { nombre: 'Club de prueba Pasada', prioridad: '1' });
+  const planPasada = planes.crear(dir1, clubPasada.id, {});
+  const pasada = reuniones.crear(dir1, planPasada.id, {
+    fecha: sumarDias(hoy(), -2),
+    hora: '18:00',
+    director1_id: dir1.id,
+    acta_responsable_id: colab.id,
+  });
+  reuniones.programar(dir1, pasada.id);
+  const futura = reuniones.crear(dir1, planPasada.id, {
+    fecha: sumarDias(hoy(), 2),
+    hora: '18:00',
+    director1_id: dir1.id,
+    acta_responsable_id: colab.id,
+  });
+  reuniones.programar(dir1, futura.id);
+  const tablero = consultas.inicio(dir1);
+  ok('La reunión pasada sin marcar aparece para resolver', tablero.reunionesSinMarcar.some((m) => m.id === pasada.id));
+  ok('Y no aparece entre las próximas', !tablero.proximasReuniones.some((m) => m.id === pasada.id));
+  ok('La futura sigue entre las próximas', tablero.proximasReuniones.some((m) => m.id === futura.id));
+  ok('La futura no se marca como pendiente', !tablero.reunionesSinMarcar.some((m) => m.id === futura.id));
+
+  // Lista de clubes: filtrar por prioridad y por avance, y ordenar por prioridad.
+  const prioridad1 = clubes.listar({ prioridad: '1' });
+  ok('Filtra por prioridad', prioridad1.length > 0 && prioridad1.every((c) => c.prioridad === '1'));
+  const sinReunion = clubes.listar({ avance: 'sin-reunion' });
+  ok('"Sin reunión" no trae clubes con reunión programada', !sinReunion.some((c) => c.id === clubPasada.id));
+  ok('"Con reunión programada" sí lo trae', clubes.listar({ avance: 'agendada' }).some((c) => c.id === clubPasada.id));
+  const ordenados = clubes.listar({ orden: 'prioridad' });
+  ok(
+    'Ordenar por prioridad deja la 1 arriba y respeta el orden',
+    ordenados.every((c, i) => i === 0 || (Number(ordenados[i - 1].prioridad) || 9) <= (Number(c.prioridad) || 9)),
+  );
+  const alfabetico = clubes.listar({});
+  ok(
+    'Sin ordenar por prioridad, sigue por nombre como antes',
+    alfabetico.every((c, k) => k === 0 || alfabetico[k - 1].nombre <= c.nombre),
+  );
+
+  // El ayudante carga el contacto del club; el resto sigue siendo de Dirección.
+  const conContacto = acepta('El ayudante carga el teléfono del club', () =>
+    clubes.editarContacto(colab, clubPasada.id, { contacto_telefono: '11 5555-0000', contacto_nombre: 'Presidente' }),
+  );
+  ok('Queda guardado', clubes.obtener(clubPasada.id).contacto_telefono === '11 5555-0000');
+  ok('Y no toca la prioridad', conContacto && clubes.obtener(clubPasada.id).prioridad === '1');
+  rechaza('Consulta no carga contactos', () => clubes.editarContacto(consulta, clubPasada.id, { contacto_telefono: '1' }));
+  rechaza(
+    'El ayudante no edita el resto de los datos del club',
+    () => clubes.editar(colab, clubPasada.id, { nombre: 'Otro nombre', prioridad: '4' }),
+  );
+  ok(
+    'Queda en el historial quién cargó el contacto',
+    uno("SELECT count(*) AS n FROM historial WHERE tipo = 'club.contacto' AND actor_id = ?", colab.id).n === 1,
+  );
+}
+
+// --- 25 bis. Uso en el teléfono ---------------------------------------------------
+
+seccion('25 bis. Menú del teléfono y lista de clubes en páginas');
+{
+  const { atender } = await import('../server/aplicacion.js');
+  const auth = await import('../server/auth.js');
+  const pedir = async (ruta, usuario) =>
+    atender({
+      req: {
+        method: 'GET',
+        headers: { host: 'localhost', cookie: auth.cookieSesion(usuario.id).split(';')[0] },
+        socket: { remoteAddress: '127.0.0.1' },
+      },
+      url: new URL(`http://localhost${ruta}`),
+      leerCuerpo: async () => '',
+    });
+  const barraDe = (r) => String(r.cuerpo).split('class="barra-inferior"')[1];
+  const deDireccion = usuarios.crear(dir1, { nombre: 'Dirección del teléfono', email: 'tel@example.invalid', rol: 'Direccion', activo: '1' });
+  const deConsulta = usuarios.crear(dir1, { nombre: 'Consulta del teléfono', email: 'telc@example.invalid', rol: 'Consulta', activo: '1' });
+  const soloCal = usuarios.crear(dir1, { nombre: 'Calendario del teléfono', email: 'telcal@example.invalid', rol: 'Calendario', activo: '1' });
+
+  const mas = await pedir('/mas', deDireccion);
+  ok(
+    '"Más" lleva a todo lo que no entra en la barra',
+    mas.estado === 200 &&
+      ['/compromisos', '/disponibilidad', '/historial', '/admin', '/exportar', '/acerca', '/cuenta'].every((h) =>
+        String(mas.cuerpo).includes(`class="item item--menu" href="${h}"`),
+      ),
+  );
+  ok('La exportación no se le ofrece a Consulta', !String((await pedir('/mas', deConsulta)).cuerpo).includes('item--menu" href="/exportar"'));
+  ok('La barra tiene seis botones', (barraDe(mas).match(/barra-inferior__enlace/g) || []).length === 6);
+  ok('"Más" queda marcado en Administración', /es-activa" href="\/mas"/.test(barraDe(await pedir('/admin', deDireccion))));
+  const calendario = await pedir('/calendario', soloCal);
+  ok('Quien solo ve el calendario no tiene "Más" y sí Mi cuenta', !barraDe(calendario).includes('/mas') && barraDe(calendario).includes('/cuenta'));
+  ok('Ni lo abre escribiendo la dirección', !String((await pedir('/mas', soloCal)).cuerpo).includes('item--menu'));
+
+  for (let i = 1; i <= 45; i += 1) clubes.crear(dir1, { nombre: `Paginado ${String(i).padStart(2, '0')}`, prioridad: '3' });
+  const nombres = (r) => [...String(r.cuerpo).matchAll(/Paginado \d\d/g)].map((m) => m[0]);
+  const paginas = [];
+  for (const n of [1, 2, 3]) paginas.push(nombres(await pedir(`/clubes?q=paginado&orden=nombre&pagina=${n}`, deDireccion)));
+  ok('La lista se parte de a 20', paginas.map((p) => p.length).join() === '20,20,5');
+  ok('Entre las páginas están todos, sin repetir', new Set(paginas.flat()).size === 45);
+  const segunda = String((await pedir('/clubes?q=paginado&orden=nombre&pagina=2', deDireccion)).cuerpo);
+  ok('Cambiar de página conserva los filtros', /q=paginado[^"]*orden=nombre[^"]*pagina=3/.test(segunda));
+  ok('Una página que no existe muestra la última', nombres(await pedir('/clubes?q=paginado&pagina=99', deDireccion)).length === 5);
+  ok('Una página mal escrita muestra la primera', nombres(await pedir('/clubes?q=paginado&pagina=-x', deDireccion)).length === 20);
+
+  const porPendiente = clubes.listar({ orden: 'pendiente' }).map(clubes.tienePendiente);
+  ok('Lo pendiente va primero', porPendiente.includes(true) && porPendiente.lastIndexOf(true) < porPendiente.indexOf(false));
+
+  const inicio = String((await pedir('/', deDireccion)).cuerpo);
+  ok('Inicio muestra lo pendiente antes que los números', inicio.indexOf('Tareas vencidas del equipo') > 0 && inicio.indexOf('Tareas vencidas del equipo') < inicio.indexOf('Indicadores del ciclo'));
+
+  const sinSesion = async (ruta) =>
+    String((await atender({
+      req: { method: 'GET', headers: { host: 'localhost' }, socket: { remoteAddress: '127.0.0.1' } },
+      url: new URL(`http://localhost${ruta}`),
+      leerCuerpo: async () => '',
+    })).cuerpo);
+  const ingreso = await sinSesion('/sesion');
+  ok('Antes de entrar no se muestra el menú', !ingreso.includes('barra-inferior') && !ingreso.includes('class="lateral"') && ingreso.includes('Contraseña'));
+  const rechazo = await sinSesion('/clubes');
+  ok('Sin sesión, el aviso lleva al ingreso', rechazo.includes('Ir al ingreso') && !rechazo.includes('barra-inferior'));
+  ok('Estado de la app pide sesión', !(await sinSesion('/acerca')).includes('Arquitectura'));
+
+  const primera = String((await pedir('/historial', deDireccion)).cuerpo);
+  ok('El historial va por páginas', (primera.match(/<li class="item">/g) || []).length === 30 && primera.includes('/historial?pagina=2'));
+  ok('Al cambiar de página conserva el tipo', String((await pedir('/historial?tipo=club.creado', deDireccion)).cuerpo).includes('tipo=club.creado&amp;pagina=2'));
+
+  // Todo lo que el dominio anota en el historial tiene que leerse en palabras.
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const { etiquetaEvento } = await import('../server/web/paginas/club.js');
+  const dominio = new URL('../server/dominio/', import.meta.url);
+  const anotados = new Set(
+    readdirSync(dominio).flatMap((f) => [...readFileSync(new URL(f, dominio), 'utf8').matchAll(/'([a-z]+\.[a-z_]+)'/g)].map((x) => x[1])),
+  );
+  const sinNombre = [...anotados].filter((tipo) => etiquetaEvento(tipo) === tipo);
+  ok(`Los ${anotados.size} eventos del historial tienen nombre en palabras${sinNombre.length ? ` (faltan: ${sinNombre.join(', ')})` : ''}`, anotados.size > 40 && sinNombre.length === 0);
+}
+
+// --- 26. Calendario anual y acceso recortado --------------------------------
+
+seccion('26. Calendario anual, permisos por unidad y acceso solo al calendario');
+{
+  const calendario = await import('../server/dominio/calendario.js');
+  const { atender } = await import('../server/aplicacion.js');
+  const auth = await import('../server/auth.js');
+
+  const deArea = usuarios.crear(dir1, { nombre: 'Persona de CEFA', email: 'cefa@example.invalid', rol: 'Calendario', activo: '1' });
+  const consulta = usuarios.crear(dir1, { nombre: 'Persona de Consulta', email: 'lectora@example.invalid', rol: 'Consulta', activo: '1' });
+  ok('"Solo calendario" es Consulta con el alcance recortado', deArea.rol === 'Consulta' && deArea.alcance === 'calendario');
+  ok('Quien solo ve el calendario no aparece para asignarle reuniones', !usuarios.activos().some((u) => u.id === deArea.id));
+
+  const pedir = (ruta, usuario, { cuerpo = null } = {}) =>
+    atender({
+      req: {
+        method: cuerpo ? 'POST' : 'GET',
+        headers: { host: 'localhost', cookie: usuario ? auth.cookieSesion(usuario.id).split(';')[0] : '' },
+        socket: { remoteAddress: '127.0.0.1' },
+      },
+      url: new URL(`http://localhost${ruta}`),
+      leerCuerpo: async () => new URLSearchParams({ csrf: auth.tokenCsrf(usuario?.id), ...cuerpo }).toString(),
+    });
+  const destino = (r) => r.cabeceras.find(([n]) => n === 'location')?.[1];
+
+  for (const ruta of ['/', '/clubes', '/agenda', '/historial', '/admin', '/exportar/json', '/exportar/csv/usuario']) {
+    const r = await pedir(ruta, deArea);
+    ok(`Quien solo ve el calendario no abre ${ruta}`, r.estado === 303 && destino(r) === '/calendario');
+  }
+  ok('Ni manda formularios de otras pantallas', (await pedir('/clubes', deArea, { cuerpo: { nombre: 'Club X' } })).estado === 403);
+  ok('El calendario sí lo abre', (await pedir('/calendario', deArea)).estado === 200);
+  ok('Sin sesión el calendario no se ve', (await pedir('/calendario', null)).estado === 403);
+
+  for (const ruta of ['/exportar', '/exportar/json', '/exportar/csv/usuario']) {
+    ok(`Consulta no puede exportar por ${ruta}`, (await pedir(ruta, consulta)).estado === 403);
+  }
+  ejecutar("UPDATE usuario SET clave_hash = 'hash-secreto', google_sub = 'google-secreto' WHERE id = ?", consulta.id);
+  const bajada = String((await pedir('/exportar/json', dir1)).cuerpo);
+  ok('Dirección exporta, sin contraseñas ni cuentas de Google', bajada.includes('lectora@example.invalid') && !/clave_hash|google_sub|-secreto/.test(bajada));
+  ok('Tampoco salen en el CSV', !/clave_hash|google_sub|-secreto/.test(String((await pedir('/exportar/csv/usuario', dir1)).cuerpo)));
+
+  // Fechas.
+  const base = { unidad: 'cefa', titulo: 'Inicio de cursada', tipo: 'Cursada', precision: 'dia', desde: '2027-03-30', hasta: '2027-04-02', estado: 'Estimativa' };
+  rechaza('Sin ser responsable no se cargan fechas', () => calendario.crear(deArea, base), 'No podés cambiar');
+  rechaza('Los responsables los elige Dirección', () => calendario.agregarResponsable(consulta, 'cefa', deArea.id), 'Solo Dirección');
+  calendario.agregarResponsable(dir1, 'cefa', deArea.id);
+  let e = acepta('El responsable carga fechas de su unidad', () => calendario.crear(deArea, { ...base, con_liga: '1', con_cefa: '1' }));
+  ok('Se guardan las otras unidades, sin repetir la dueña', e.involucradas.join() === 'liga');
+  ok('La temporada sale del año de inicio', e.temporada === 2027);
+  rechaza('Pero no de otra unidad', () => calendario.crear(deArea, { ...base, unidad: 'viajes' }), 'Viajes');
+  rechaza('Ni puede pasarla a una unidad ajena', () => calendario.editar(deArea, e.id, { ...base, unidad: 'viajes' }), 'Viajes');
+  rechaza('Un ayudante sin unidad tampoco', () => calendario.mover(colab, e.id, { desde: '2027-04-01' }), 'No podés cambiar');
+
+  ok(
+    'Aparece en los dos meses que toca',
+    ['03', '04'].every((m) => calendario.entre(`2027-${m}-01`, `2027-${m}-30`).some((x) => x.id === e.id)),
+  );
+  e = calendario.mover(deArea, e.id, { desde: '2027-02-26', version: e.version });
+  ok('Moverla conserva la duración', e.desde === '2027-02-26' && e.hasta === '2027-03-01');
+  let conflicto = null;
+  try {
+    calendario.mover(dir1, e.id, { desde: '2027-05-01', version: 1 });
+  } catch (error) {
+    conflicto = error;
+  }
+  ok('Mover sobre una versión vieja avisa y no pisa', conflicto instanceof ErrorConflictoVersion && calendario.obtener(e.id).desde === '2027-02-26');
+
+  rechaza('El fin no puede ser anterior al inicio', () => calendario.crear(dir1, { ...base, hasta: '2027-03-01' }), 'anterior');
+  rechaza('El 31 de febrero no existe', () => calendario.crear(dir1, { ...base, desde: '2027-02-31', hasta: '' }), 'fecha válida|no existe');
+  rechaza('No se confirma sin el día exacto', () => calendario.crear(dir1, { ...base, precision: 'mes', mes_desde: '2027-04', mes_hasta: '2027-07', estado: 'Confirmada' }), 'día exacto');
+  const porMes = calendario.crear(dir1, { ...base, precision: 'mes', mes_desde: '2027-04', mes_hasta: '2027-07' });
+  ok('Por mes toma meses enteros', porMes.desde === '2027-04-01' && porMes.hasta === '2027-07-31');
+  rechaza('Una fecha por mes no se arrastra a un día', () => calendario.mover(dir1, porMes.id, { desde: '2027-04-10' }), 'no tiene día');
+
+  rechaza('Cancelar pide motivo', () => calendario.cancelar(deArea, e.id, { motivo: '' }), 'motivo');
+  e = calendario.cancelar(deArea, e.id, { motivo: 'Se posterga un año' });
+  ok('Cancelada queda guardada con su motivo', e.estado === 'Cancelada' && e.motivo_cancelacion === 'Se posterga un año');
+  rechaza('Cancelada no se edita', () => calendario.editar(deArea, e.id, base), 'Reactivala');
+  e = calendario.reactivar(deArea, e.id, {});
+  ok('Vuelve como estimativa', e.estado === 'Estimativa' && e.motivo_cancelacion === null);
+  rechaza('La base no deja borrar fechas', () => ejecutar('DELETE FROM evento_calendario WHERE id = ?', porMes.id), 'no se borran');
+  ok('Cada cambio queda en el historial', calendario.historialDe(e.id).length === 4);
+  rechaza('La revista no se carga encima de fechas existentes', () => calendario.cargarRevista(dir1), 'ya tiene fechas');
+
+  // Personas a cargo.
+  const quienes = (x) => x.responsables.map((p) => p.id).sort().join();
+  const dos = [consulta.id, deArea.id].sort().join();
+  e = calendario.editar(deArea, e.id, { ...base, con_liga: '1', desde: e.desde, hasta: e.hasta, [`resp_${deArea.id}`]: '1', [`resp_${consulta.id}`]: '1' });
+  ok('Una fecha puede tener más de un responsable', quienes(e) === dos);
+  rechaza('Estar a cargo no da permiso para editar', () => calendario.mover(consulta, e.id, { desde: '2027-02-10' }), 'No podés cambiar');
+  rechaza('Solo se eligen personas que existen', () => calendario.editar(deArea, e.id, { ...base, resp_nadie: '1' }), 'no existe');
+  e = calendario.mover(deArea, e.id, { desde: '2027-02-25' });
+  ok('Moverla conserva a los responsables', quienes(e) === dos);
+  e = calendario.mover(deArea, e.id, { desde: '2027-02-26' });
+  ejecutar('UPDATE usuario SET activo = 0 WHERE id = ?', consulta.id);
+  e = calendario.editar(deArea, e.id, { ...base, con_liga: '1', desde: e.desde, hasta: e.hasta, [`resp_${deArea.id}`]: '1', [`resp_${consulta.id}`]: '1' });
+  ok('Quien ya estaba y quedó inactivo no se pierde al guardar', quienes(e) === dos);
+  rechaza('Pero no se lo puede asignar de nuevo', () => calendario.crear(deArea, { ...base, [`resp_${consulta.id}`]: '1' }), 'inactiva');
+  ejecutar('UPDATE usuario SET activo = 1 WHERE id = ?', consulta.id);
+  const anotada = calendario.crear(deArea, { ...base, desde: '2027-09-01', hasta: '', responsable: 'Persona externa' });
+  const fichaAnotada = String((await pedir(`/calendario/eventos/${anotada.id}`, deArea)).cuerpo);
+  ok('El responsable escrito a mano se conserva y se muestra', fichaAnotada.includes('value="Persona externa"'));
+  ok('La ficha ofrece a las personas activas', fichaAnotada.includes(`name="resp_${deArea.id}"`) && fichaAnotada.includes(`name="resp_${dir1.id}"`));
+  ok('Los cambios de responsables quedan en el historial', String((await pedir(`/calendario/eventos/${e.id}`, deArea)).cuerpo).includes('a cargo: '));
+
+  // Pantalla.
+  const pagina = String((await pedir('/calendario?mes=2027-02&unidad=cefa', deArea)).cuerpo);
+  ok('El mes muestra la fecha y la deja mover a su responsable', pagina.includes('Inicio de cursada') && pagina.includes(`data-mueve="${e.id}"`));
+  ok('Con otro filtro no aparece', !String((await pedir('/calendario?mes=2027-02&unidad=viajes', deArea)).cuerpo).includes('Inicio de cursada'));
+  ok('La unidad involucrada también la ve', String((await pedir('/calendario?mes=2027-02&unidad=liga', deArea)).cuerpo).includes('Inicio de cursada'));
+  const lectura = String((await pedir('/calendario?mes=2027-02', consulta)).cuerpo);
+  ok('Quien no carga ve la fecha sin controles para cambiarla', lectura.includes('Inicio de cursada') && !lectura.includes('data-mueve') && !lectura.includes('/calendario/nuevo'));
+  const alta = await pedir('/calendario/eventos', deArea, { cuerpo: { ...base, titulo: '<b>Mesa</b>', desde: '2027-06-10', hasta: '', filtros: 'mes=2027-02&unidad=viajes' } });
+  ok('Al agregar vuelve al mes de la fecha, sin el filtro que la taparía', destino(alta) === '/calendario?mes=2027-06');
+  ok('El nombre se muestra como texto', !String((await pedir('/calendario?mes=2027-06', deArea)).cuerpo).includes('<b>Mesa</b>'));
+
+  // Competencias y colores.
+  const competencias = await import('../server/dominio/competencias.js');
+  const { textoSobre } = await import('../server/lib/colores.js');
+  const suelta = calendario.crear(dir1, { ...base, unidad: 'afa', tipo: 'Competencia', titulo: 'LA COPA - Fecha 1', desde: '2027-01-30', hasta: '2027-01-31', sede: 'Sede X' });
+  const ajena = calendario.crear(dir1, { ...base, unidad: 'viajes', titulo: 'Supercopa en el exterior', desde: '2027-05-01', hasta: '' });
+  rechaza('Las competencias las administra Dirección', () => calendario.cargarCompetencias(deArea), 'Solo Dirección');
+  const carga = calendario.cargarCompetencias(dir1);
+  const copa = calendario.obtener(suelta.id);
+  ok('Carga las de la revista y asocia por nombre lo ya cargado', carga.creadas === 10 && carga.asociadas === 1 && copa.competencia?.id === 'la-copa');
+  ok('Asociar no cambia ningún otro dato', ['titulo', 'desde', 'hasta', 'sede', 'estado', 'unidad'].every((c) => copa[c] === suelta[c]));
+  ok('No asocia fechas de otra unidad', calendario.obtener(ajena.id).competencia === null);
+  ok('Repetirlo no duplica nada', JSON.stringify(calendario.cargarCompetencias(dir1)) === '{"creadas":0,"asociadas":0}');
+  ok('Joma junta apertura, clausura y playoffs', ['Torneo Joma Apertura', 'Torneo Clausura', 'Playoffs Joma'].every((t) => competencias.porTitulo(t, 'liga')?.id === 'torneo-joma'));
+  ok('Un nombre parecido no alcanza', competencias.porTitulo('Copa Profesional', 'liga') === null);
+  rechaza('La competencia es de una sola unidad', () => calendario.crear(dir1, { ...base, competencia_id: 'copa-munich' }), 'Futsala Liga');
+  rechaza('No se repite el nombre, ni con otras mayúsculas', () => competencias.crear(dir1, { nombre: 'COPA PRO', unidad: 'liga', color: '#112233' }), 'Ya existe');
+  for (const color of ['verde', '#fff', '#12345g', '#123456;display:none']) {
+    rechaza(`"${color}" no es un color`, () => competencias.crear(dir1, { nombre: 'Copa Nueva', unidad: 'liga', color }), 'color');
+  }
+  rechaza('Con fechas cargadas no cambia de unidad', () => competencias.editar(dir1, 'la-copa', { nombre: 'La Copa', unidad: 'liga', color: '#5dbded', activa: '1' }), 'ya tiene fechas');
+  competencias.editar(dir1, 'la-copa', { nombre: 'La Copa', unidad: 'afa', color: '#112233', activa: '' });
+  ok('Cambiar el color repinta sus fechas', String((await pedir('/calendario?mes=2027-01', dir1)).cuerpo).includes('--c:#112233'));
+  rechaza('La que se dejó de usar no se elige para una fecha nueva', () => calendario.crear(dir1, { ...base, unidad: 'afa', competencia_id: 'la-copa' }), 'ya no se usa');
+  acepta('Pero sus fechas se siguen editando', () => calendario.editar(dir1, suelta.id, { ...base, unidad: 'afa', competencia_id: 'la-copa' }));
+  const filtrado = String((await pedir('/calendario?mes=2027-03&competencia=la-copa', dir1)).cuerpo);
+  ok('Se puede filtrar por competencia', filtrado.includes('Inicio de cursada') && !filtrado.includes(`data-mueve="${e.id}"`));
+  ok('El texto de encima siempre se lee', textoSobre('#153f93') === '#ffffff' && textoSobre('#66ae36') !== '#ffffff' && textoSobre('#f37b33') !== '#ffffff');
+
+  calendario.quitarResponsable(dir1, 'cefa', deArea.id);
+  rechaza('Sin ser más responsable ya no edita', () => calendario.mover(deArea, e.id, { desde: '2027-02-10' }), 'No podés cambiar');
+}
+
+// --- 27. La misma aplicación corre en Cloudflare ----------------------------
+
+seccion('27. La misma aplicación corre en Cloudflare');
+{
+  const { atender } = await import('../server/aplicacion.js');
+  const { usarMotorExterno, textoDelEsquema, enLaNube } = await import('../server/db.js');
+  const { traducirErrorSqlite } = await import('../server/lib/errores.js');
+
+  // Atender un pedido no depende de node:http: así lo usa el Worker.
+  const pedir = (ruta) =>
+    atender({
+      req: { method: 'GET', headers: { host: 'localhost' }, socket: { remoteAddress: '127.0.0.1' } },
+      url: new URL(`http://localhost${ruta}`),
+      leerCuerpo: async () => '',
+    });
+  const ingreso = await pedir('/sesion');
+  ok('La pantalla de ingreso se arma sin servidor HTTP', ingreso.estado === 200 && String(ingreso.cuerpo).includes('<html'));
+  ok('Una dirección inexistente da 404', (await pedir('/no-existe')).estado === 404);
+
+  // Cloudflare agrega el código de SQLite al final de los mensajes de la base.
+  ok(
+    'El mensaje de un disparador llega limpio desde Cloudflare',
+    traducirErrorSqlite(new Error('El historial no se modifica: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_TRIGGER)')) ===
+      'El historial no se modifica',
+  );
+  ok(
+    'Y un correo repetido se reconoce igual que en Node',
+    traducirErrorSqlite(new Error('UNIQUE constraint failed: usuario.email: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_UNIQUE)')) ===
+      'Ese correo ya está registrado.',
+  );
+
+  // Un motor que, como el Durable Object, rechaza BEGIN y COMMIT sueltos.
+  const esquemaTexto = textoDelEsquema();
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+  const memoria = new DatabaseSync(':memory:');
+  let transacciones = 0;
+  const motor = {
+    exec(texto) {
+      if (/^\s*(BEGIN|COMMIT|ROLLBACK)\b/i.test(texto)) throw new Error('BEGIN suelto no permitido');
+      memoria.exec(texto);
+    },
+    prepare: (texto) => memoria.prepare(texto),
+    transaccion(fn) {
+      transacciones += 1;
+      memoria.exec('BEGIN');
+      try {
+        const resultado = fn();
+        memoria.exec('COMMIT');
+        return resultado;
+      } catch (error) {
+        memoria.exec('ROLLBACK');
+        throw error;
+      }
+    },
+    close: () => memoria.close(),
+  };
+  usarMotorExterno({ abrir: () => motor, esquema: esquemaTexto });
+  acepta('La base se arma con el esquema que llega como texto', () => abrirBase());
+  ok('Sabe que está en la nube', enLaNube());
+  ok('Las tablas quedaron creadas', uno('SELECT count(*) AS n FROM usuario').n === 0);
+  ejecutar('CREATE TABLE prueba_nube (x TEXT)');
+  try {
+    enTransaccion(() => {
+      ejecutar("INSERT INTO prueba_nube VALUES ('a')");
+      throw new Error('falla a mitad de camino');
+    });
+  } catch {
+    // esperado
+  }
+  ok('Una transacción que falla no deja nada a medias', uno('SELECT count(*) AS n FROM prueba_nube').n === 0);
+  enTransaccion(() => enTransaccion(() => ejecutar("INSERT INTO prueba_nube VALUES ('b')")));
+  ok('Las transacciones anidadas usan la del motor una sola vez', uno('SELECT count(*) AS n FROM prueba_nube').n === 1);
+  ok('Nunca se mandó un BEGIN suelto', transacciones >= 3);
+
+  const calendario = await import('../server/dominio/calendario.js');
+  ejecutar(
+    "INSERT INTO usuario (id, email, nombre, rol, activo, creado_en) VALUES ('d', 'd@example.invalid', 'Dirección', 'Direccion', 1, ?)",
+    ahora(),
+  );
+  const direccion = uno("SELECT * FROM usuario WHERE id = 'd'");
+  ok('Con el calendario vacío se cargan las fechas de la revista', calendario.cargarRevista(direccion) === 17);
+  ok(
+    'Entran todas como estimativas y de la temporada 2027',
+    uno("SELECT count(*) AS n FROM evento_calendario WHERE estado = 'Estimativa' AND temporada = 2027").n === 17,
+  );
+  ok('Cada competencia de la revista entra con su color', uno("SELECT count(*) AS n FROM evento_calendario WHERE tipo = 'Competencia' AND competencia_id IS NULL").n === 0);
+  ok('Abre en el primer mes con fechas', calendario.mesParaAbrir('2026-12-21') === '2027-01');
+
+  // Ensayo es otro Worker. Si le faltaran sus rutas, wrangler heredaría las de producción.
+  const { readFileSync } = await import('node:fs');
+  const configuracion = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
+  const [produccion, ensayo] = configuracion.split('[env.ensayo]');
+  const dominios = (texto) => [...texto.matchAll(/pattern = "([^"]+)"/g)].map((m) => m[1]);
+  ok('Ensayo atiende solo su dominio', dominios(ensayo).join() === 'ensayo.futsalagestion.com.ar');
+  ok('Producción no atiende el dominio de ensayo', !dominios(produccion).some((d) => d.startsWith('ensayo.')));
+  ok('El ingreso directo se declara solo en ensayo', !/^FUTSALA_ENSAYO/m.test(produccion) && /^FUTSALA_ENSAYO = "1"$/m.test(ensayo));
+
+  // Ingreso directo: configuración, dominio y persona ficticia, las tres a la vez.
+  const auth = await import('../server/auth.js');
+  const directo = await import('../server/lib/ensayo.js');
+  ejecutar(
+    "INSERT INTO usuario (id, email, nombre, rol, activo, creado_en) VALUES ('real', 'persona@club.test', 'Persona real', 'Direccion', 1, ?)",
+    ahora(),
+  );
+  const desde = (host) => ({ headers: { host } });
+  const entrar = async (host, id) =>
+    atender({
+      req: { method: 'POST', headers: { host }, socket: { remoteAddress: '127.0.0.1' } },
+      url: new URL(`https://${host}/sesion/ensayo`),
+      leerCuerpo: async () => new URLSearchParams({ csrf: auth.tokenCsrf(null), usuario_id: id }).toString(),
+    });
+  const abre = (r) => r.cabeceras.some(([c, v]) => c === 'set-cookie' && v.startsWith('futsala_sesion='));
+  const antes = process.env.FUTSALA_ENSAYO;
+  delete process.env.FUTSALA_ENSAYO;
+  ok('Sin declararlo, el dominio de ensayo no abre', !abre(await entrar('ensayo.futsalagestion.com.ar', 'd')));
+  ok('Y no ofrece personas ni muestra el cartel', directo.personas(desde('ensayo.futsalagestion.com.ar')).length === 0 && !directo.esEnsayo());
+  process.env.FUTSALA_ENSAYO = '1';
+  ok('Declarado por error en producción, tampoco abre', !abre(await entrar('futsalagestion.com.ar', 'd')) && !abre(await entrar('nube.futsalagestion.com.ar', 'd')));
+  ok('En ensayo entra la persona ficticia', abre(await entrar('ensayo.futsalagestion.com.ar', 'd')));
+  ok('Pero nunca una persona real', !abre(await entrar('ensayo.futsalagestion.com.ar', 'real')));
+  const abrir = (host, ruta) =>
+    atender({
+      req: { method: 'GET', headers: { host }, socket: { remoteAddress: '127.0.0.1' } },
+      url: new URL(`https://${host}${ruta}`),
+      leerCuerpo: async () => '',
+    });
+  const directa = await abrir('ensayo.futsalagestion.com.ar', '/calendario?mes=2027-03');
+  ok('En ensayo, abrir el calendario entra solo y lo muestra', directa.estado === 200 && abre(directa) && String(directa.cuerpo).includes('data-calendario'));
+  ok('La pantalla para elegir persona no entra sola', !abre(await abrir('ensayo.futsalagestion.com.ar', '/sesion')));
+  const cerrada = await abrir('futsalagestion.com.ar', '/calendario');
+  ok('En producción, sin sesión, el calendario sigue cerrado', cerrada.estado === 403 && !abre(cerrada));
+  ok('Ni se la ofrece', directo.personas(desde('ensayo.futsalagestion.com.ar')).map((p) => p.id).join() === 'd');
+  ejecutar("UPDATE usuario SET activo = 0 WHERE id = 'd'");
+  ok('Una persona inactiva no entra', !abre(await entrar('ensayo.futsalagestion.com.ar', 'd')));
+  if (antes === undefined) delete process.env.FUTSALA_ENSAYO;
+  else process.env.FUTSALA_ENSAYO = antes;
+
+  ok('Cada uno se publica con su propio nombre', /^name = "futsala-ensayo"$/m.test(ensayo) && /^name = "futsala-reuniones"$/m.test(produccion));
+
+  // De ensayo a producción: viaja solo el calendario.
+  ejecutar("UPDATE usuario SET activo = 1 WHERE id = 'd'");
+  const { exportar: exportarTodo, traerCalendario } = await import('../server/cloudflare/sistema.js');
+  const deEnsayo = uno("SELECT id, version FROM evento_calendario WHERE titulo = 'Media Day'");
+  calendario.cancelar(direccion, deEnsayo.id, { motivo: 'No se hace este año' });
+  calendario.crear(direccion, {
+    unidad: 'afa', titulo: 'LA COPA - Fecha 1', tipo: 'Competencia', competencia_id: 'la-copa', precision: 'dia', desde: '2027-01-30', hasta: '2027-01-31',
+    hora: '10:00', estado: 'Confirmada', sede: 'Sede X', responsable: 'Persona Uno', notas: 'Nota', con_viajes: '1', resp_d: '1',
+  });
+  ejecutar("UPDATE competencia SET activa = 0 WHERE id = 'copa-pro'");
+  const origen = JSON.parse(JSON.stringify(exportarTodo().tablas));
+  const sinIds = (t) =>
+    t.evento_calendario
+      .map((x) => {
+        const { id, creado_en, creado_por_id, version, ...resto } = x;
+        return JSON.stringify({ ...resto, con: t.evento_unidad.filter((u) => u.evento_id === id).map((u) => u.unidad).sort() });
+      })
+      .sort()
+      .join('\n');
+  ok('Con fechas cargadas no traslada nada', traerCalendario({ email: 'd@example.invalid', tablas: origen }).ok === false);
+
+  const motorSobre = (otra) => ({
+    abrir: () => ({
+      exec: (t) => otra.exec(t),
+      prepare: (t) => otra.prepare(t),
+      transaccion(fn) {
+        otra.exec('BEGIN');
+        try {
+          const r = fn();
+          otra.exec('COMMIT');
+          return r;
+        } catch (error) {
+          otra.exec('ROLLBACK');
+          throw error;
+        }
+      },
+      close: () => otra.close(),
+    }),
+    esquema: esquemaTexto,
+  });
+  usarMotorExterno(motorSobre(new DatabaseSync(':memory:')));
+  abrirBase();
+  for (const [id, rol] of [['jefa', 'Direccion'], ['lector', 'Consulta']]) {
+    ejecutar('INSERT INTO usuario (id, email, nombre, rol, activo, creado_en) VALUES (?, ?, ?, ?, 1, ?)', id, `${id}@club.test`, id, rol, ahora());
+  }
+  ok('El traslado exige una Dirección que exista en el destino', !traerCalendario({ email: 'd@example.invalid', tablas: origen }).ok && !traerCalendario({ email: 'lector@club.test', tablas: origen }).ok);
+  const roto = structuredClone(origen);
+  roto.evento_calendario.at(-1).unidad = 'inventada';
+  ok('Si una fecha no sirve, no queda ninguna', !traerCalendario({ email: 'jefa@club.test', tablas: roto }).ok && exportarTodo().tablas.evento_calendario.length === 0 && exportarTodo().tablas.competencia.length === 0);
+  const traido = traerCalendario({ email: 'jefa@club.test', tablas: origen });
+  const destinoFinal = exportarTodo().tablas;
+  ok('Traslada las 18 fechas y las 10 competencias', traido.ok && traido.fechas === 18 && traido.competencias === 10);
+  ok('Llegan iguales, con cancelaciones y unidades involucradas', sinIds(destinoFinal) === sinIds(origen));
+  ok('Una competencia en desuso sigue en desuso', uno("SELECT activa FROM competencia WHERE id = 'copa-pro'").activa === 0);
+  ok('No viajan las personas ficticias', destinoFinal.usuario.length === 2 && destinoFinal.evento_responsable.length === 0 && destinoFinal.evento_calendario.every((x) => x.creado_por_id === 'jefa'));
+
+  // Una base anterior al calendario, como la de producción: le faltan las tablas enteras.
+  // Se arma con el esquema recortado, porque quitar la última columna de una tabla con
+  // DROP COLUMN falla en algunas versiones de SQLite.
+  const esquemaAnterior = esquemaTexto
+    .replaceAll('\r\n', '\n')
+    .split('-- Calendario anual, comun')[0]
+    .replace(/(google_sub    TEXT),\n  -- 'calendario'[^\n]*\n  alcance [^\n]*\n/, '$1\n');
+  const anterior = new DatabaseSync(':memory:');
+  anterior.exec(esquemaAnterior);
+  anterior
+    .prepare("INSERT INTO usuario (id, email, nombre, rol, creado_en) VALUES ('jefa', 'jefa@club.test', 'jefa', 'Direccion', ?)")
+    .run(ahora());
+  const deAntes = anterior.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((t) => t.name);
+  ok(
+    'La base de partida no tiene nada del calendario',
+    !/alcance/.test(esquemaAnterior) && deAntes.includes('ausencia') && !deAntes.some((t) => /^(evento|competencia|unidad)/.test(t)),
+  );
+  usarMotorExterno(motorSobre(anterior));
+  acepta('Una base anterior al calendario se actualiza sola', () => abrirBase());
+  ok(
+    'Queda con el calendario vacío y sus usuarios intactos',
+    exportarTodo().tablas.evento_calendario.length === 0 &&
+      exportarTodo().tablas.usuario.length === 1 &&
+      uno("SELECT alcance FROM usuario WHERE id = 'jefa'").alcance === 'completo',
+  );
+}
+
+// --- Estilo -----------------------------------------------------------------
+
+{
+  // Sin el archivo o sin su tipo, el navegador cae callado en la letra del sistema.
+  const { existsSync, readFileSync } = await import('node:fs');
+  const estilos = readFileSync(new URL('../public/estilos.css', import.meta.url), 'utf8');
+  const servidor = readFileSync(new URL('../server/index.js', import.meta.url), 'utf8');
+  const letras = [...estilos.matchAll(/url\("(\/fuentes\/[^"]+)"\)/g)].map((x) => x[1]);
+  ok(
+    'Las letras que piden los estilos están en el repositorio',
+    letras.length > 0 && letras.every((ruta) => existsSync(new URL(`../public${ruta}`, import.meta.url))),
+  );
+  ok('El servidor entrega las letras con su tipo', /'\.woff2': 'font\/woff2'/.test(servidor));
+}
+
+// --- Agenda de BAFI, liga de cada club e historial ---------------------------
+
+{
+  // La sección anterior cierra su base: esta arma la suya, con el esquema de hoy.
+  const { DatabaseSync } = await import('node:sqlite');
+  const { usarMotorExterno } = await import('../server/db.js');
+  const bafi = await import('../server/dominio/bafi.js');
+  const ligas = await import('../server/dominio/ligas.js');
+  const auth = await import('../server/auth.js');
+  const { atender } = await import('../server/aplicacion.js');
+  const { cambiosDe } = await import('../server/web/cambios.js');
+  const { tituloDeEvento } = await import('../server/web/paginas/club.js');
+  const { readFileSync } = await import('node:fs');
+  const esquemaDeHoy = readFileSync(new URL('../server/esquema.sql', import.meta.url), 'utf8');
+
+  seccion('Agenda de BAFI, liga de cada club e historial');
+
+  // Primero, una base como la de producción: sin las tablas nuevas y con un club cargado.
+  const memoria = new DatabaseSync(':memory:');
+  memoria.exec('PRAGMA foreign_keys = ON');
+  const esquemaPrevio = esquemaDeHoy.replaceAll('\r\n', '\n').split('-- Agenda de BAFI. Va en su propia tabla')[0];
+  memoria.exec(esquemaPrevio);
+  const alta = memoria.prepare('INSERT INTO usuario (id, email, nombre, rol, alcance, activo, creado_en) VALUES (?, ?, ?, ?, ?, 1, ?)');
+  for (const [id, rol, alcance] of [
+    ['dire', 'Direccion', 'completo'],
+    ['ayu', 'Ayudante', 'completo'],
+    ['mira', 'Consulta', 'completo'],
+    ['cal', 'Consulta', 'calendario'],
+  ]) alta.run(id, `${id}@example.invalid`, `Persona ${id}`, rol, alcance, ahora());
+  let nivel = 0;
+  usarMotorExterno({
+    abrir: () => ({
+      exec: (t) => memoria.exec(t),
+      prepare: (t) => memoria.prepare(t),
+      transaccion(fn) {
+        if (nivel > 0) return fn();
+        nivel += 1;
+        memoria.exec('BEGIN');
+        try {
+          const r = fn();
+          memoria.exec('COMMIT');
+          return r;
+        } catch (error) {
+          memoria.exec('ROLLBACK');
+          throw error;
+        } finally {
+          nivel -= 1;
+        }
+      },
+      close: () => memoria.close(),
+    }),
+    esquema: esquemaDeHoy,
+  });
+  acepta('Una base sin BAFI se actualiza sola', () => abrirBase());
+  ok(
+    'Se agregan las dos tablas y siguen los usuarios',
+    uno("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('reunion_bafi', 'club_liga')").n === 2 &&
+      uno('SELECT count(*) AS n FROM usuario').n === 4,
+  );
+  ok('El respaldo incluye las tablas nuevas', ['reunion_bafi', 'club_liga'].every((t) => exportar.TABLAS.includes(t)));
+
+  const persona = (id) => uno('SELECT * FROM usuario WHERE id = ?', id);
+  const [dire, ayu, mira, cal] = ['dire', 'ayu', 'mira', 'cal'].map(persona);
+  ejecutar(
+    `INSERT INTO parametros (id, anio_cierre, anio_objetivo, inicio_reconfirmacion, fin_reconfirmacion, zona_horaria, avisos_internos, avisos_externos)
+     VALUES ('CICLO-2027', 2026, 2027, '2027-01-01', '2027-02-28', 'America/Argentina/Buenos_Aires', 0, 0)`,
+  );
+  const club = clubes.crear(dire, { nombre: 'Club de las dos ligas', prioridad: '3' });
+  const plan = planes.crear(dire, club.id, {});
+  const deFutsala = reuniones.crear(dire, plan.id, { fecha: hoy(), hora: '09:00', director1_id: 'dire', acta_responsable_id: 'ayu' });
+  reuniones.programar(dire, deFutsala.id);
+  const acta = { delegados_presentes: 'Delegado', acta: 'Primera versión', devolucion_club: 'Bien', proximo_paso: 'Llamar' };
+  reuniones.guardarActa(ayu, deFutsala.id, acta);
+  reuniones.guardarActa(dire, deFutsala.id, { ...acta, acta: 'Segunda versión' });
+  reuniones.marcarRealizada(dire, deFutsala.id);
+  reuniones.enviarActaARevision(ayu, deFutsala.id);
+  reuniones.aprobarActa(dire, deFutsala.id);
+
+  const fotoDeFutsala = () =>
+    JSON.stringify([
+      consultas.indicadores(),
+      reuniones.agenda(),
+      reconfirmaciones.actaAReconfirmar(plan.id),
+      consultas.proximoPaso(planes.obtener(plan.id)),
+    ]);
+  const antes = fotoDeFutsala();
+
+  const datos = { club_id: club.id, fecha: sumarDias(hoy(), 1), hora: '18:00', director1_id: 'ayu', acta_responsable_id: 'ayu' };
+  rechaza('Consulta no agenda en BAFI', () => bafi.crear(mira, datos), 'no podés');
+  rechaza('Sin club no se agenda', () => bafi.crear(dire, { ...datos, club_id: '' }), 'club');
+  rechaza('Sin quién la tiene, tampoco', () => bafi.crear(dire, { ...datos, director1_id: '' }), 'quién tiene');
+  rechaza('En el club hace falta la dirección', () => bafi.crear(dire, { ...datos, modalidad: 'En el club' }), 'dirección');
+  const deBafi = acepta('Un ayudante agenda y tiene una reunión de BAFI', () => bafi.crear(ayu, datos));
+  ok('Queda programada', deBafi.estado === 'Programada');
+  rechaza('Sin acta no se marca realizada', () => bafi.marcarRealizada(ayu, deBafi.id), 'participaron');
+  bafi.guardarActa(ayu, deBafi.id, { delegados_presentes: 'Delegada', acta: 'Quieren competir' });
+  acepta('Cualquiera de los dos equipos la edita', () =>
+    bafi.guardarActa(dire, deBafi.id, { delegados_presentes: 'Delegada', acta: 'Quieren competir en AFA' }));
+  rechaza('Dos personas a la vez no se pisan', () => bafi.guardarActa(ayu, deBafi.id, { acta: 'otra', version: 1 }));
+  acepta('Con acta se marca realizada', () => bafi.marcarRealizada(ayu, deBafi.id));
+  rechaza('Realizada, no puede quedar sin acta', () => bafi.guardarActa(ayu, deBafi.id, { delegados_presentes: 'Delegada' }), 'acta');
+  rechaza('Ni se cancela', () => bafi.cancelar(dire, deBafi.id, { motivo: 'Un motivo bien largo' }), 'ya se hizo');
+  rechaza('La base no deja borrarla', () => ejecutar('DELETE FROM reunion_bafi WHERE id = ?', deBafi.id), 'no se borran');
+
+  const otra = bafi.crear(dire, { ...datos, fecha: sumarDias(hoy(), 2), director1_id: 'dire' });
+  rechaza('Cancelar pide motivo', () => bafi.cancelar(ayu, otra.id, {}), 'motivo');
+  bafi.cancelar(ayu, otra.id, { motivo: 'El club pidió otro día' });
+  rechaza('Una cancelada no se edita', () => bafi.guardarActa(ayu, otra.id, { acta: 'x' }), 'cancelada');
+
+  ok('Nada de BAFI cambia la agenda, los indicadores ni la reconfirmación de Futsala', fotoDeFutsala() === antes);
+  const cruce = bafi.crear(dire, { ...datos, fecha: hoy(), hora: '09:15', director1_id: 'dire' });
+  ok(
+    'Avisa si la misma persona está en las dos agendas a la vez',
+    reuniones.superposiciones({ ...cruce, exceptoId: cruce.id }).some((o) => o.id === deFutsala.id && o.agenda === 'liga') &&
+      reuniones.superposiciones({ ...deFutsala, exceptoId: deFutsala.id }).some((o) => o.id === cruce.id && o.agenda === 'bafi'),
+  );
+
+  // Liga de cada club.
+  rechaza('Consulta no anota ofertas', () => ligas.guardarOfrecidas(mira, 'bafi', deBafi.id, { liga_liga: '1' }), 'no podés');
+  ligas.guardarOfrecidas(ayu, 'bafi', deBafi.id, { liga_liga: '1', liga_afa: '1' });
+  ligas.guardarOfrecidas(dire, 'liga', deFutsala.id, { liga_bafi: '1' });
+  ok('En una reunión de BAFI se puede ofrecer Futsala e Ingreso AFA', ligas.ofrecidasEn('bafi', deBafi.id).sort().join() === 'afa,liga');
+  ok('Y en una de Futsala, con el acta ya aprobada, BAFI', ligas.ofrecidasEn('liga', deFutsala.id).join() === 'bafi');
+  ok('Guardar lo mismo no repite nada', ligas.guardarOfrecidas(ayu, 'bafi', deBafi.id, { liga_liga: '1', liga_afa: '1' }) === 0);
+  ok('El club figura sin liga definida', ligas.panorama().sinDefinir.map((c) => c.club_id).join() === club.id);
+  ligas.guardarOfrecidas(dire, 'bafi', deBafi.id, { liga_liga: '1' });
+  ok('Una oferta desmarcada se anula y no se borra', uno("SELECT count(*) AS n FROM club_liga WHERE liga = 'afa' AND anulado_por_id = 'dire'").n === 1);
+  ligas.decidir(ayu, club.id, { liga_bafi: '1' });
+  ok('Definida la liga, sale de los pendientes', ligas.panorama().sinDefinir.length === 0 && ligas.panorama().definidos.length === 1);
+  rechaza('La base no deja borrar una liga', () => ejecutar('DELETE FROM club_liga'), 'no se borra');
+  ok('Las ligas tampoco cambian lo de Futsala', fotoDeFutsala() === antes);
+
+  // Historial: quién y qué.
+  const historia = consultas.historialDeClub(club.id, 200);
+  const titulos = historia.map(tituloDeEvento);
+  ok('La ficha dice que BAFI le ofreció Futsala', titulos.includes('BAFI · Se le ofreció Futsala'));
+  ok('Y junta las reuniones de las dos ligas', titulos.includes('BAFI · Reunión realizada') && titulos.includes('Futsala · Reunión marcada como realizada'));
+  const cambiosDeActa = (tipo, quien) =>
+    historia.filter((h) => h.tipo === tipo && h.actor_id === quien).flatMap((h) => cambiosDe(h)).find((c) => c.campo === 'Acta');
+  ok('El acta de BAFI guarda qué decía antes y quién la cambió', cambiosDeActa('bafi.acta', 'dire')?.antes === 'Quieren competir');
+  const deActa = cambiosDeActa('acta.guardada', 'dire');
+  ok('La de Futsala también', deActa?.antes === 'Primera versión' && deActa?.despues === 'Segunda versión');
+  ok(
+    'El historial general se filtra por persona y nombra al club',
+    consultas.historialGeneral({ persona: 'ayu' }).every((h) => h.actor_id === 'ayu') &&
+      consultas.contarHistorial({ persona: 'ayu' }) === consultas.historialGeneral({ persona: 'ayu', limite: 999 }).length &&
+      consultas.historialGeneral({ tipo: 'bafi.creada' }).every((h) => h.club_id === club.id),
+  );
+
+  // Guardar el acta y seguir, con un solo botón: lo escrito no se pierde aunque falte algo.
+  const enviar = (usuario, ruta, campos) =>
+    atender({
+      req: {
+        method: 'POST',
+        headers: {
+          host: 'localhost',
+          'content-type': 'application/x-www-form-urlencoded',
+          cookie: auth.cookieSesion(usuario.id).split(';')[0],
+        },
+        socket: { remoteAddress: '127.0.0.1' },
+      },
+      url: new URL(`http://localhost${ruta}`),
+      leerCuerpo: async () => new URLSearchParams({ csrf: auth.tokenCsrf(usuario.id), ...campos }).toString(),
+    });
+  const conBoton = reuniones.crear(dire, plan.id, { fecha: hoy(), hora: '15:00', director1_id: 'dire', acta_responsable_id: 'ayu' });
+  reuniones.programar(dire, conBoton.id);
+  const incompleta = { acta: 'Lo que escribí', luego: 'realizada' };
+  await enviar(ayu, `/reuniones/${conBoton.id}/acta`, incompleta);
+  await enviar(ayu, `/bafi/reuniones/${cruce.id}/acta`, incompleta);
+  const [actaLiga, actaBafi] = [reuniones.conContexto(conBoton.id), bafi.conContexto(cruce.id)];
+  ok(
+    'Si falta un dato para marcarla realizada, lo escrito igual queda guardado',
+    [actaLiga, actaBafi].every((r) => r.acta === 'Lo que escribí' && r.estado === 'Programada'),
+  );
+  const completa = { ...acta, luego: 'realizada' };
+  await enviar(ayu, `/reuniones/${conBoton.id}/acta`, completa);
+  await enviar(ayu, `/bafi/reuniones/${cruce.id}/acta`, completa);
+  ok(
+    'Con todo completo, un solo botón guarda y la marca realizada',
+    reuniones.conContexto(conBoton.id).estado === 'Realizada' && bafi.conContexto(cruce.id).estado === 'Realizada',
+  );
+  await enviar(ayu, `/reuniones/${conBoton.id}/acta`, { ...acta, luego: 'enviar' });
+  ok('Y otro guarda y la envía a revisión', reuniones.conContexto(conBoton.id).acta_estado === 'Para revisar');
+
+  const { sinCambios } = await import('../server/web/cambios.js');
+  ok(
+    'Marcar realizada no figura como "sin cambiar nada"',
+    !consultas.historialGeneral({ tipo: 'bafi.realizada' }).some(sinCambios),
+  );
+  ok('Los clubes sin ninguna oferta también se listan', (() => {
+    const nuevo = clubes.crear(dire, { nombre: 'Club sin charlar', prioridad: '3' });
+    return ligas.panorama().sinOferta.some((c) => c.id === nuevo.id);
+  })());
+  const futura = bafi.crear(dire, { ...datos, fecha: sumarDias(hoy(), 3) });
+  ok('Inicio muestra también las próximas de BAFI', consultas.inicio(dire).proximasReuniones.some((m) => m.id === futura.id && m.liga === 'bafi'));
+
+  // Las pantallas, con cada tipo de usuario.
+  const abrir = (usuario, ruta) =>
+    atender({
+      req: {
+        method: 'GET',
+        headers: { host: 'localhost', cookie: usuario ? auth.cookieSesion(usuario.id).split(';')[0] : '' },
+        socket: { remoteAddress: '127.0.0.1' },
+      },
+      url: new URL(`http://localhost${ruta}`),
+      leerCuerpo: async () => '',
+    });
+  const pantallas = [
+    '/', '/agenda', '/agenda?liga=bafi', '/agenda?liga=futsala', '/ligas', '/historial', `/clubes/${club.id}`,
+    `/bafi/reuniones/${deBafi.id}`, `/bafi/reuniones/${otra.id}`, `/reuniones/${deFutsala.id}`,
+  ];
+  for (const usuario of [dire, ayu, mira]) {
+    const estados = [];
+    for (const ruta of pantallas) estados.push((await abrir(usuario, ruta)).estado);
+    ok(`${usuario.rol} abre todas las pantallas de las dos ligas`, estados.every((e) => e === 200), estados.join());
+  }
+  const cerradas = [];
+  for (const ruta of [...pantallas, '/bafi/reuniones/nueva', '/reuniones/nueva']) cerradas.push((await abrir(cal, ruta)).estado, (await abrir(null, ruta)).estado);
+  ok('Quien solo ve el calendario, o no entró, no abre ninguna', cerradas.every((e) => e === 403 || e === 303), cerradas.join());
+  ok('Consulta no ve el alta de BAFI', (await abrir(mira, '/bafi/reuniones/nueva')).estado === 403);
+  const entrada = String((await abrir(dire, '/agenda')).cuerpo);
+  ok('La agenda abre con las dos entradas', entrada.includes('/agenda?liga=futsala') && entrada.includes('/agenda?liga=bafi'));
+  const conFiltro = String((await abrir(dire, '/agenda?rango=hoy')).cuerpo);
+  ok('Un enlace guardado con filtros sigue abriendo la de Futsala', conFiltro.includes('Agenda de Futsala'));
+}
+
+// --- Respaldo diario ---------------------------------------------------------
+
+{
+  const { bajarBase, ESPERAS } = await import('./lib/bajar.js');
+  const nube = { base: 'https://nube.invalid', clave: 'clave' };
+  const bueno = () => new Response('{"formato":"futsala-1","tablas":{}}');
+  const sinRed = () => {
+    throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } });
+  };
+  /** Contesta con cada función de la lista; la última se repite. */
+  const correr = async (respuestas) => {
+    const esperas = [];
+    let pedidos = 0;
+    const pedir = async () => respuestas[Math.min(pedidos++, respuestas.length - 1)]();
+    try {
+      const datos = await bajarBase(nube, { pedir, esperar: async (s) => esperas.push(s) });
+      return { datos, pedidos, esperas };
+    } catch (error) {
+      return { error: error.message, pedidos, esperas };
+    }
+  };
+
+  const alDespertar = await correr([sinRed, sinRed, bueno]);
+  ok('Sin internet al despertar, el respaldo espera y sale', alDespertar.datos?.formato === 'futsala-1' && alDespertar.pedidos === 3);
+  const caida = await correr([() => new Response('', { status: 503 }), bueno]);
+  ok('También reintenta si la nube está caída', caida.datos?.formato === 'futsala-1' && caida.pedidos === 2);
+  const sinClave = await correr([() => new Response('', { status: 404 })]);
+  ok('Con la clave equivocada falla enseguida', sinClave.error === 'la nube contestó 404' && sinClave.pedidos === 1);
+  const nunca = await correr([sinRed]);
+  ok('Si no hay internet nunca, falla y dice por qué', /ENOTFOUND.*8 intentos/.test(nunca.error) && nunca.pedidos === ESPERAS.length + 1);
+  ok(
+    'Los reintentos entran en los 30 minutos de la tarea de Windows',
+    ESPERAS.reduce((a, b) => a + b, 0) + (ESPERAS.length + 1) * 30 < 28 * 60,
+  );
+}
 
 // --- Cierre -----------------------------------------------------------------
 

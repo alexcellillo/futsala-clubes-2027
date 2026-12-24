@@ -9,6 +9,8 @@
   },
   "scripts": {
     "start": "node server/index.js",
+    "tunel": "node scripts/tunel.js",
+    "preparar-tunel": "node scripts/preparar-tunel.js",
     "seed": "node scripts/seed.js",
     "reiniciar": "node scripts/seed.js --reiniciar",
     "importar": "node scripts/importar-paquete.js",
@@ -17,6 +19,7 @@
     "mover-datos": "node scripts/mover-datos.js",
     "acceso": "node scripts/acceso.js",
     "prioridades": "node scripts/prioridades.js",
-    "respaldo": "node scripts/respaldo.js"
+    "respaldo": "node scripts/respaldo.js",
+    "ensayo": "node scripts/ensayo.js"
   }
 }

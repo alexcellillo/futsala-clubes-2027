@@ -3,13 +3,15 @@
 // Uso:  node scripts/seed.js            (carga si la base está vacía)
 //       node scripts/seed.js --reiniciar (borra el archivo de base y la vuelve a crear)
 import { unlinkSync, existsSync } from 'node:fs';
-import { abrirBase, uno, ejecutar, enTransaccion, RUTA_DB, cerrarBase } from '../server/db.js';
+import { abrirBase, uno, todos, ejecutar, enTransaccion, RUTA_DB, cerrarBase } from '../server/db.js';
 import { nuevoId } from '../server/auth.js';
 import { ahora, hoy, sumarDias } from '../server/lib/fechas.js';
 import * as usuarios from '../server/dominio/usuarios.js';
 import * as clubes from '../server/dominio/clubes.js';
 import * as planes from '../server/dominio/planes.js';
 import * as reuniones from '../server/dominio/reuniones.js';
+import * as bafi from '../server/dominio/bafi.js';
+import * as ligas from '../server/dominio/ligas.js';
 import * as compromisos from '../server/dominio/compromisos.js';
 import * as reconfirmaciones from '../server/dominio/reconfirmaciones.js';
 import { registrarConflicto } from '../server/dominio/conflictos.js';
@@ -42,6 +44,7 @@ clubEnSeguimiento();
 clubConActaEnRevision();
 clubEnBorrador();
 clubSinPlan();
+reunionesDeBafi();
 
 console.log('');
 console.log('Datos ficticios cargados.');
@@ -49,6 +52,7 @@ console.log(`  Usuarios:        ${uno('SELECT count(*) AS n FROM usuario').n}`);
 console.log(`  Clubes:          ${uno('SELECT count(*) AS n FROM club').n}`);
 console.log(`  Planes:          ${uno('SELECT count(*) AS n FROM plan').n}`);
 console.log(`  Reuniones:       ${uno('SELECT count(*) AS n FROM reunion').n}`);
+console.log(`  Reuniones BAFI:  ${uno('SELECT count(*) AS n FROM reunion_bafi').n}`);
 console.log(`  Compromisos:     ${uno('SELECT count(*) AS n FROM compromiso').n}`);
 console.log(`  Reconfirmaciones:${uno('SELECT count(*) AS n FROM reconfirmacion').n}`);
 console.log(`  Eventos:         ${uno('SELECT count(*) AS n FROM historial').n}`);
@@ -336,4 +340,20 @@ function clubSinPlan() {
     responsable_id: direccion.id,
   });
   console.log('Club de ejemplo sin plan del ciclo.');
+}
+
+/** Una reunión de BAFI ya hecha, donde se ofreció Futsala, y otra por venir. */
+function reunionesDeBafi() {
+  const [primero, segundo] = todos('SELECT id FROM club ORDER BY nombre LIMIT 2').map((c) => c.id);
+  const datos = { modalidad: 'En la liga', director1_id: equipo.ayudante.id, acta_responsable_id: equipo.ayudante.id };
+  const hecha = bafi.crear(direccion, { ...datos, club_id: primero, fecha: sumarDias(hoy(), -3), hora: '19:00' });
+  bafi.guardarActa(equipo.ayudante, hecha.id, {
+    delegados_presentes: 'DEMO — Delegada ficticia.',
+    acta: 'DEMO — El club quiere sumar una categoría en Futsala además de seguir en BAFI.',
+    proximo_paso: 'DEMO — Pasarle los valores de las dos ligas.',
+  });
+  bafi.marcarRealizada(equipo.ayudante, hecha.id);
+  ligas.guardarOfrecidas(equipo.ayudante, 'bafi', hecha.id, { liga_liga: '1', liga_bafi: '1' });
+  bafi.crear(direccion, { ...datos, club_id: segundo, fecha: sumarDias(hoy(), 2), hora: '19:00' });
+  console.log('Dos reuniones de BAFI, una con Futsala ofrecida.');
 }
