@@ -2905,6 +2905,42 @@ seccion('27. La misma aplicación corre en Cloudflare');
   ok('Un enlace guardado con filtros sigue abriendo la de Futsala', conFiltro.includes('Agenda de Futsala'));
 }
 
+// --- Respaldo diario ---------------------------------------------------------
+
+{
+  const { bajarBase, ESPERAS } = await import('./lib/bajar.js');
+  const nube = { base: 'https://nube.invalid', clave: 'clave' };
+  const bueno = () => new Response('{"formato":"futsala-1","tablas":{}}');
+  const sinRed = () => {
+    throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } });
+  };
+  /** Contesta con cada función de la lista; la última se repite. */
+  const correr = async (respuestas) => {
+    const esperas = [];
+    let pedidos = 0;
+    const pedir = async () => respuestas[Math.min(pedidos++, respuestas.length - 1)]();
+    try {
+      const datos = await bajarBase(nube, { pedir, esperar: async (s) => esperas.push(s) });
+      return { datos, pedidos, esperas };
+    } catch (error) {
+      return { error: error.message, pedidos, esperas };
+    }
+  };
+
+  const alDespertar = await correr([sinRed, sinRed, bueno]);
+  ok('Sin internet al despertar, el respaldo espera y sale', alDespertar.datos?.formato === 'futsala-1' && alDespertar.pedidos === 3);
+  const caida = await correr([() => new Response('', { status: 503 }), bueno]);
+  ok('También reintenta si la nube está caída', caida.datos?.formato === 'futsala-1' && caida.pedidos === 2);
+  const sinClave = await correr([() => new Response('', { status: 404 })]);
+  ok('Con la clave equivocada falla enseguida', sinClave.error === 'la nube contestó 404' && sinClave.pedidos === 1);
+  const nunca = await correr([sinRed]);
+  ok('Si no hay internet nunca, falla y dice por qué', /ENOTFOUND.*8 intentos/.test(nunca.error) && nunca.pedidos === ESPERAS.length + 1);
+  ok(
+    'Los reintentos entran en los 30 minutos de la tarea de Windows',
+    ESPERAS.reduce((a, b) => a + b, 0) + (ESPERAS.length + 1) * 30 < 28 * 60,
+  );
+}
+
 // --- Cierre -----------------------------------------------------------------
 
 cerrarBase();

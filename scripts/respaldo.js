@@ -16,6 +16,7 @@
 // ya no está en esta máquina: se baja completa de la nube y se arma con ella un archivo
 // SQLite igual a los de siempre, que se verifica fila por fila contra lo que llegó.
 // Cloudflare además guarda 30 días de cambios; esto es la copia que queda de este lado.
+// Si no hay conexión, reintenta durante unos 20 minutos.
 //
 // Uso:
 //   npm run respaldo            copia, verifica y rota
@@ -26,6 +27,7 @@ import { existsSync, mkdirSync, copyFileSync, statSync, appendFileSync, readdirS
 import { join } from 'node:path';
 import { RUTA_DB, RAIZ, textoDelEsquema } from '../server/db.js';
 import { ahora, hoy } from '../server/lib/fechas.js';
+import { bajarBase } from './lib/bajar.js';
 
 /** Cuántos respaldos diarios se conservan. Los primeros de cada mes no se borran nunca. */
 const DIARIOS_QUE_QUEDAN = 14;
@@ -100,11 +102,12 @@ function respaldar() {
 
 /** Baja la base de Cloudflare y la deja en un archivo SQLite verificado. */
 async function respaldarNube() {
-  const respuesta = await fetch(`${NUBE.base}/_sistema/exportar`, {
-    headers: { authorization: `Bearer ${NUBE.clave}` },
+  const datos = await bajarBase(NUBE, {
+    avisar: (motivo) => {
+      anotar(`espera   ${motivo}`);
+      console.log(`  ${motivo}`);
+    },
   });
-  if (!respuesta.ok) throw new Error(`la nube contestó ${respuesta.status}`);
-  const datos = await respuesta.json();
   if (datos.formato !== 'futsala-1') throw new Error('la nube no devolvió un respaldo');
 
   // Se arma aparte y se renombra al final: si algo falla, no queda un respaldo a medias
