@@ -438,6 +438,25 @@ export function conflictoVersion({ usuario, csrf, avisos, datos }) {
   return pagina({ titulo: 'Conflicto de edición', ruta: '/', usuario, csrf, avisos, contenido });
 }
 
+/** Para quien no puede escanear el QR de la hoja: se escribe el código que está debajo. */
+export function buscarHoja({ usuario, csrf, avisos }) {
+  const contenido = ui.tarjeta({
+    titulo: 'Abrir una hoja impresa',
+    subtitulo: 'Son seis letras y números, debajo del código QR.',
+    cuerpo: html`
+      <form method="get" action="/h" class="formulario">
+        ${ui.campo({
+          nombre: 'codigo',
+          etiqueta: 'Código de la hoja',
+          obligatorio: true,
+          atributos: 'autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="10"',
+        })}
+        <div>${ui.boton('Abrir la reunión')}</div>
+      </form>`,
+  });
+  return pagina({ titulo: 'Hoja impresa', ruta: '/h', usuario, csrf, avisos, contenido });
+}
+
 export function error({ usuario, csrf, avisos, datos }) {
   const contenido = html`
     ${ui.tarjeta({

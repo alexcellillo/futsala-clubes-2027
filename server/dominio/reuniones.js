@@ -4,6 +4,7 @@ import { ahora } from '../lib/fechas.js';
 import { ErrorNegocio, ErrorNoEncontrado, ErrorPermiso } from '../lib/errores.js';
 import * as v from '../lib/validar.js';
 import { ordenPorPlanilla } from '../lib/disciplinas.js';
+import * as preguntas from './preguntas.js';
 import { registrar, actualizar, instantaneaReunion } from './registro.js';
 
 export const MODALIDADES = ['En la liga', 'En el club', 'Llamada'];
@@ -688,7 +689,8 @@ export function guardarActa(actor, reunionId, datos) {
  * ni elegir a mano de qué acta salió.
  *
  * Dejar una disciplina en blanco no es un olvido: significa que en esta reunión no se
- * habló de ella, y entonces se desvincula del acta en lugar de quedar atada y vacía.
+ * habló de ella, y entonces se desvincula del acta en lugar de quedar atada y vacía. Con la
+ * reunión realizada, aparece en el club como pregunta pendiente (ver `preguntas.js`).
  *
  * Espera un campo por disciplina: acordado_<id>. No hay cantidades: en la reunión se
  * acuerda qué pasa con cada disciplina, no cuántas tiras.
@@ -735,9 +737,8 @@ export function guardarAcuerdos(actor, reunionId, datos = {}) {
     cambios.push({ fila, campos });
   }
 
-  if (cambios.length === 0) return { reunion, cambiadas: 0 };
-
   return enTransaccion(() => {
+    preguntas.guardarDudas(actor, reunion, disciplinas, datos);
     for (const { fila, campos } of cambios) {
       actualizar({
         tabla: 'plan_detalle',

@@ -783,3 +783,28 @@ input[type="radio"] { width: auto; }
 .puerta__logo--bafi { background: #0190ba; }
 .cambios { margin: 0; padding-left: 1.1rem; display: grid; gap: .5rem; }
 .cambios .texto-largo { overflow-wrap: anywhere; }
+
+/* Barrida: un club por vez, con el pulgar. */
+.avance { appearance: none; display: block; width: 100%; height: .6rem; border: 0; border-radius: 999px; overflow: hidden; background: var(--superficie-2); }
+.avance::-webkit-progress-bar { background: var(--superficie-2); }
+.avance::-webkit-progress-value { background: var(--acento); }
+.avance::-moz-progress-bar { background: var(--acento); }
+.avance__texto { margin-bottom: .35rem; }
+.avance + .menor { margin-top: .5rem; }
+.barrida__avance { margin-bottom: 1rem; }
+.barrida { display: grid; gap: 0 1rem; align-items: start; }
+.barrida__par > *, .barrida__par input { min-width: 0; }
+.barrida__par { display: grid; align-items: start; gap: .8rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.barrida__acciones { display: grid; gap: .6rem; }
+.barrida__acciones .boton { min-height: 48px; white-space: normal; text-align: center; }
+.barrida__saltar { margin-top: .4rem; }
+.barrida__saltar .boton { min-height: 44px; }
+.renglones { margin: 0 0 .8rem; }
+.renglones > div { display: flex; gap: 1rem; justify-content: space-between; padding: .5rem 0; border-top: 1px solid var(--borde); }
+.renglones dt { color: var(--tinta-suave); flex: none; }
+.renglones dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+.texto-libre { white-space: pre-line; overflow-wrap: anywhere; }
+@media (min-width: 900px) {
+  .barrida { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .principal p.barrida__acciones { display: flex; }
+}

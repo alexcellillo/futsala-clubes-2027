@@ -600,6 +600,23 @@ function restaurarRespaldoPropio(tablas) {
     insertarFilas('unidad_responsable', tablas.unidad_responsable);
     insertarFilas('reunion_bafi', tablas.reunion_bafi);
     insertarFilas('club_liga', tablas.club_liga);
+    insertarFilas('gestion', tablas.gestion);
+    // La base no deja cargar revisiones en una ronda cerrada: cada una entra abierta, con
+    // las suyas, y se cierra con los datos que traía. Las cerradas van primero.
+    const rondas = [...(tablas.barrida_ronda || [])].sort((a, b) => Number(!a.cerrada_en) - Number(!b.cerrada_en));
+    for (const ronda of rondas) {
+      insertarFilas('barrida_ronda', [{ ...ronda, cerrada_en: null, cerrada_por_id: null }]);
+      insertarFilas('barrida_revision', (tablas.barrida_revision || []).filter((r) => r.ronda_id === ronda.id));
+      if (ronda.cerrada_en) {
+        ejecutar(
+          'UPDATE barrida_ronda SET cerrada_en = ?, cerrada_por_id = ? WHERE id = ? AND cerrada_en IS NULL',
+          ronda.cerrada_en,
+          ronda.cerrada_por_id,
+          ronda.id,
+        );
+      }
+    }
+    insertarFilas('pregunta_evento', tablas.pregunta_evento);
     insertarFilas('historial', tablas.historial);
     insertarFilas('conflicto', tablas.conflicto);
   });

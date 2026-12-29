@@ -205,6 +205,15 @@ distinción a la vista de cualquiera que la use. Resumen:
   dos equipos ven y editan todo según su rol; el historial guarda quién cambió qué y qué decía
   antes. En cualquier reunión se anota qué liga se ofreció (Futsala, BAFI o Ingreso AFA) y en
   la ficha se define en cuál juega. `/ligas` muestra quién falta definir.
+- **Barrida de clubes** (`/barrida`): recorre todos los clubes activos de Futsala, con plan o
+  sin plan, de a uno. Se carga qué pasó, qué sigue y cuándo, y se marca revisado; se puede
+  cortar y retomar. Muestra la cobertura y a quién le falta gestión, responsable, plan o
+  fecha. Las rondas cerradas quedan guardadas. Revisado no es confirmado.
+- **Hoja impresa con QR**: una carilla por reunión; el código abre su acta. En `/h` se puede
+  escribir a mano.
+- **Preguntas pendientes por club**: lo que una reunión dejó en blanco, o marcado como "Queda
+  por preguntar", aparece en la ficha, la barrida y la reconfirmación hasta que se anota qué
+  respondió el club. No cuenta como acordado ni confirma.
 - **Calendario anual** de las seis unidades de negocio: vista mensual, filtros por unidad,
   competencia y tipo, color por competencia, alta y edición sobre la grilla, y permisos por unidad.
 - Autorización por rol en cada operación (Dirección, Colaborador, Consulta), aplicada en

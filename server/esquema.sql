@@ -750,3 +750,136 @@ CREATE TRIGGER IF NOT EXISTS club_liga_sin_borrar BEFORE DELETE ON club_liga
 BEGIN
   SELECT RAISE(ABORT, 'La liga de un club no se borra: se anula');
 END;
+
+-- ---------------------------------------------------------------------------
+-- Barrida general de clubes. Una ronda recorre el padron completo, con plan o sin plan.
+-- "Revisado" quiere decir que alguien miro el club: no confirma su participacion, que sale
+-- solo de la reconfirmacion.
+-- ---------------------------------------------------------------------------
+
+-- Una gestion con un club fuera de una reunion: una llamada, un mensaje, o solo que hay que
+-- hacer despues. Cada una lleva la proxima accion vigente, asi que la ultima manda. Se
+-- agregan y no se tocan.
+CREATE TABLE IF NOT EXISTS gestion (
+  id              TEXT PRIMARY KEY,
+  club_id         TEXT NOT NULL REFERENCES club(id) ON DELETE RESTRICT,
+  -- Futsala y BAFI llevan el seguimiento por separado.
+  liga            TEXT NOT NULL DEFAULT 'liga' CHECK (liga IN ('liga', 'bafi')),
+  -- Vacio: no hubo contacto, es una nota o una accion a futuro.
+  medio           TEXT CHECK (medio IS NULL OR medio IN ('Telefono', 'WhatsApp', 'Email', 'Presencial')),
+  resultado       TEXT CHECK (resultado IS NULL OR resultado IN ('Respondió', 'Espera respuesta', 'No respondió')),
+  nota            TEXT,
+  proxima_accion  TEXT,
+  -- Con la ficha de reconfirmacion abierta la fecha vive en la ficha, y aca queda vacia.
+  proxima_fecha   TEXT,
+  creado_en       TEXT NOT NULL,
+  creado_por_id   TEXT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+  CHECK ((medio IS NULL) = (resultado IS NULL))
+);
+
+CREATE INDEX IF NOT EXISTS gestion_club_idx ON gestion (club_id, liga, creado_en);
+
+CREATE TRIGGER IF NOT EXISTS gestion_sin_modificar BEFORE UPDATE ON gestion
+BEGIN
+  SELECT RAISE(ABORT, 'Una gestion no se modifica: se carga otra');
+END;
+
+CREATE TRIGGER IF NOT EXISTS gestion_sin_borrar BEFORE DELETE ON gestion
+BEGIN
+  SELECT RAISE(ABORT, 'Una gestion no se borra');
+END;
+
+CREATE TABLE IF NOT EXISTS barrida_ronda (
+  id              TEXT PRIMARY KEY,
+  liga            TEXT NOT NULL DEFAULT 'liga' CHECK (liga IN ('liga', 'bafi')),
+  nombre          TEXT NOT NULL CHECK (length(trim(nombre)) >= 3),
+  abierta_en      TEXT NOT NULL,
+  abierta_por_id  TEXT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+  cerrada_en      TEXT,
+  cerrada_por_id  TEXT REFERENCES usuario(id) ON DELETE RESTRICT,
+  CHECK ((cerrada_en IS NULL) = (cerrada_por_id IS NULL))
+);
+
+-- Una sola ronda abierta por liga.
+CREATE UNIQUE INDEX IF NOT EXISTS barrida_ronda_abierta ON barrida_ronda (liga) WHERE cerrada_en IS NULL;
+
+CREATE TRIGGER IF NOT EXISTS barrida_ronda_cerrada BEFORE UPDATE ON barrida_ronda
+WHEN OLD.cerrada_en IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'Una ronda cerrada no se modifica');
+END;
+
+CREATE TRIGGER IF NOT EXISTS barrida_ronda_sin_borrar BEFORE DELETE ON barrida_ronda
+BEGIN
+  SELECT RAISE(ABORT, 'Una ronda de barrida no se borra');
+END;
+
+-- Mientras la ronda esta abierta hay fila solo para lo revisado o salteado: el resto del
+-- padron se calcula, y por eso un club nuevo entra solo. Al cerrarla se agregan los que
+-- quedaron sin revisar, para que la ronda guarde su padron.
+CREATE TABLE IF NOT EXISTS barrida_revision (
+  id               TEXT PRIMARY KEY,
+  ronda_id         TEXT NOT NULL REFERENCES barrida_ronda(id) ON DELETE RESTRICT,
+  club_id          TEXT NOT NULL REFERENCES club(id) ON DELETE RESTRICT,
+  revisado_en      TEXT,
+  revisado_por_id  TEXT REFERENCES usuario(id) ON DELETE RESTRICT,
+  gestion_id       TEXT REFERENCES gestion(id) ON DELETE RESTRICT,
+  salteado_en      TEXT,
+  UNIQUE (ronda_id, club_id),
+  CHECK ((revisado_en IS NULL) = (revisado_por_id IS NULL))
+);
+
+CREATE INDEX IF NOT EXISTS barrida_revision_club_idx ON barrida_revision (club_id);
+
+CREATE TRIGGER IF NOT EXISTS barrida_revision_cerrada BEFORE UPDATE ON barrida_revision
+WHEN (SELECT cerrada_en FROM barrida_ronda WHERE id = OLD.ronda_id) IS NOT NULL
+  OR NEW.ronda_id <> OLD.ronda_id OR NEW.club_id <> OLD.club_id
+BEGIN
+  SELECT RAISE(ABORT, 'Lo revisado en una ronda cerrada no se modifica');
+END;
+
+CREATE TRIGGER IF NOT EXISTS barrida_revision_alta BEFORE INSERT ON barrida_revision
+WHEN (SELECT cerrada_en FROM barrida_ronda WHERE id = NEW.ronda_id) IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'La ronda ya esta cerrada');
+END;
+
+CREATE TRIGGER IF NOT EXISTS barrida_revision_sin_borrar BEFORE DELETE ON barrida_revision
+BEGIN
+  SELECT RAISE(ABORT, 'Lo revisado en una ronda no se borra');
+END;
+
+-- ---------------------------------------------------------------------------
+-- Preguntas pendientes por club: lo que una reunion dejo sin hablar o con dudas en una
+-- disciplina. La que sale de un renglon en blanco no se guarda, se calcula; aca queda lo que
+-- alguien marco como dudoso y lo que el club respondio. Cada fila es un hecho y no se toca:
+-- la ultima dice como esta. Responder no cambia el acta ni confirma al club.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS pregunta_evento (
+  id              TEXT PRIMARY KEY,
+  detalle_id      TEXT NOT NULL REFERENCES plan_detalle(id) ON DELETE RESTRICT,
+  reunion_id      TEXT NOT NULL REFERENCES reunion(id) ON DELETE RESTRICT,
+  tipo            TEXT NOT NULL CHECK (tipo IN ('duda', 'sin duda', 'respuesta')),
+  respuesta       TEXT,
+  creado_en       TEXT NOT NULL,
+  creado_por_id   TEXT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+  CHECK ((tipo = 'respuesta') = (respuesta IS NOT NULL AND length(trim(respuesta)) > 0))
+);
+
+CREATE INDEX IF NOT EXISTS pregunta_evento_detalle_idx ON pregunta_evento (detalle_id);
+
+CREATE TRIGGER IF NOT EXISTS pregunta_evento_mismo_plan BEFORE INSERT ON pregunta_evento
+WHEN (SELECT plan_id FROM plan_detalle WHERE id = NEW.detalle_id) IS NOT (SELECT plan_id FROM reunion WHERE id = NEW.reunion_id)
+BEGIN
+  SELECT RAISE(ABORT, 'La disciplina y la reunion de una pregunta son del mismo plan');
+END;
+
+CREATE TRIGGER IF NOT EXISTS pregunta_evento_sin_modificar BEFORE UPDATE ON pregunta_evento
+BEGIN
+  SELECT RAISE(ABORT, 'Una respuesta no se modifica');
+END;
+
+CREATE TRIGGER IF NOT EXISTS pregunta_evento_sin_borrar BEFORE DELETE ON pregunta_evento
+BEGIN
+  SELECT RAISE(ABORT, 'Una respuesta no se borra');
+END;

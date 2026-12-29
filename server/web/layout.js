@@ -31,13 +31,15 @@ const PRINCIPALES = [
   { href: '/clubes', texto: 'Clubes', icono: ESCUDO },
   { href: '/agenda', texto: 'Agenda', icono: CALENDARIO },
   { href: '/calendario', texto: 'Calendario', icono: ANUAL },
-  // En la barra del teléfono entran seis: Tareas pasa a "Más" (Inicio ya muestra las propias).
+  // En la barra del teléfono entran seis: Tareas y Barrida pasan a "Más" (Inicio ya las muestra).
   { href: '/compromisos', texto: 'Tareas', icono: '✓', fueraDeBarra: true },
   { href: '/reconfirmacion', texto: 'Reconfirmar', icono: '↻' },
+  { href: '/barrida', texto: 'Barrida', icono: '☰', fueraDeBarra: true },
 ];
 
 const SECUNDARIAS = [
   { href: '/disponibilidad', texto: 'Disponibilidad' },
+  { href: '/h', texto: 'Abrir hoja impresa' },
   { href: '/historial', texto: 'Historial' },
   { href: '/admin', texto: 'Administración' },
   { href: '/exportar', texto: 'Exportar datos', soloDireccion: true },

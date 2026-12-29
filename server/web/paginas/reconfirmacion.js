@@ -1,6 +1,7 @@
 import { html } from '../html.js';
 import * as ui from '../ui.js';
 import { pagina } from '../layout.js';
+import { tarjetaPreguntas } from './preguntas.js';
 import { etiquetaEvento } from './club.js';
 import { fechaCorta, fechaHoraCorta, hoy } from '../../lib/fechas.js';
 
@@ -165,6 +166,13 @@ export function renderFicha({ usuario, csrf, avisos, datos }) {
         ${ficha.estado === 'Condicional'
           ? ui.aviso('Una respuesta condicional no es una confirmación: no suma al total confirmado.', { tono: 'info' })
           : ''}`,
+    })}
+
+    ${tarjetaPreguntas({
+      preguntas: datos.preguntas,
+      csrf,
+      puede: datos.puedeResponder,
+      accion: (id) => `/reconfirmacion/${ficha.id}/preguntas/${id}`,
     })}
 
     ${ui.tarjeta({

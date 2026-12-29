@@ -2905,6 +2905,375 @@ seccion('27. La misma aplicación corre en Cloudflare');
   ok('Un enlace guardado con filtros sigue abriendo la de Futsala', conFiltro.includes('Agenda de Futsala'));
 }
 
+// --- Barrida de clubes y hoja con QR ------------------------------------------
+
+{
+  const { DatabaseSync } = await import('node:sqlite');
+  const { usarMotorExterno } = await import('../server/db.js');
+  const barrida = await import('../server/dominio/barrida.js');
+  const hojas = await import('../server/dominio/hojas.js');
+  const ligas = await import('../server/dominio/ligas.js');
+  const auth = await import('../server/auth.js');
+  const { atender } = await import('../server/aplicacion.js');
+  const { matriz } = await import('../server/lib/qr.js');
+  const { readFileSync } = await import('node:fs');
+  const { createHash } = await import('node:crypto');
+  const esquema = readFileSync(new URL('../server/esquema.sql', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+
+  seccion('Barrida de clubes');
+
+  // Una base como la de producción, sin las tablas nuevas.
+  const memoria = new DatabaseSync(':memory:');
+  memoria.exec('PRAGMA foreign_keys = ON');
+  const [previo] = esquema.split('-- Barrida general de clubes.');
+  memoria.exec(previo);
+  for (const [id, rol, alcance] of [
+    ['dire', 'Direccion', 'completo'],
+    ['ayu', 'Ayudante', 'completo'],
+    ['mira', 'Consulta', 'completo'],
+    ['cal', 'Consulta', 'calendario'],
+  ]) {
+    memoria
+      .prepare('INSERT INTO usuario (id, email, nombre, rol, alcance, activo, creado_en) VALUES (?, ?, ?, ?, ?, 1, ?)')
+      .run(id, `${id}@example.invalid`, `Persona ${id}`, rol, alcance, ahora());
+  }
+  usarMotorExterno({
+    abrir: () => ({
+      exec: (t) => memoria.exec(t),
+      prepare: (t) => memoria.prepare(t),
+      transaccion(fn) {
+        memoria.exec('BEGIN');
+        try {
+          const r = fn();
+          memoria.exec('COMMIT');
+          return r;
+        } catch (error) {
+          memoria.exec('ROLLBACK');
+          throw error;
+        }
+      },
+      close: () => memoria.close(),
+    }),
+    esquema,
+  });
+  acepta('Una base sin barrida se actualiza sola', () => abrirBase());
+  ok(
+    'Se agregan las cuatro tablas y siguen los usuarios',
+    uno("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('gestion', 'barrida_ronda', 'barrida_revision', 'pregunta_evento')").n === 4 &&
+      uno('SELECT count(*) AS n FROM usuario').n === 4,
+  );
+  ok('El respaldo las incluye', ['gestion', 'barrida_ronda', 'barrida_revision', 'pregunta_evento'].every((t) => exportar.TABLAS.includes(t)));
+
+  const [dire, ayu, mira, cal] = ['dire', 'ayu', 'mira', 'cal'].map((id) => uno('SELECT * FROM usuario WHERE id = ?', id));
+  ejecutar(
+    `INSERT INTO parametros (id, anio_cierre, anio_objetivo, inicio_reconfirmacion, fin_reconfirmacion, zona_horaria, avisos_internos, avisos_externos)
+     VALUES ('CICLO-2027', 2026, 2027, '2020-01-01', '2099-02-28', 'America/Argentina/Buenos_Aires', 0, 0)`,
+  );
+  const alta = (nombre, prioridad, extra = {}) => clubes.crear(dire, { nombre, prioridad, ...extra });
+  const conPlan = alta('Club con plan', '1', { responsable_id: 'ayu' });
+  const sinPlan = alta('Club sin plan', '2');
+  const directo = alta('Club de Dirección', '3', { contacto_directo: '1' });
+  const inactivo = alta('Club inactivo', '3');
+  const soloBafi = alta('Club solo de BAFI', '3');
+  ejecutar('UPDATE club SET activo = 0 WHERE id = ?', inactivo.id);
+  ligas.decidir(dire, soloBafi.id, { liga_bafi: '1' });
+  const plan = planes.crear(dire, conPlan.id, {});
+  const disciplina = planes.agregarDisciplina(dire, plan.id, { disciplina: 'Masculino', tiras_base: '1' });
+
+  ok(
+    'El filtro "Sin reunión" ya no esconde los clubes sin plan',
+    clubes.listar({ avance: 'sin-reunion' }).some((c) => c.id === sinPlan.id) &&
+      clubes.listar({ avance: 'sin-plan' }).every((c) => !c.plan_id),
+  );
+  const { filas, afuera } = barrida.panorama();
+  ok('Recorre todos los activos, con plan o sin plan', filas.length === 3 && filas.some((f) => f.id === sinPlan.id));
+  ok('Y dice quiénes quedan afuera', afuera.inactivos[0].id === inactivo.id && afuera.soloBafi[0].id === soloBafi.id);
+  ok(
+    'Las listas rápidas encuentran lo que falta',
+    barrida.filtrar(filas, { lista: 'sin-plan' }).length === 2 &&
+      barrida.filtrar(filas, { lista: 'sin-responsable' }).length === 2 &&
+      barrida.filtrar(filas, { lista: 'sin-gestion' }).length === 3,
+  );
+
+  // La ronda.
+  rechaza('Sin ronda no se marca revisado', () => barrida.guardar(ayu, conPlan.id, {}, { revisar: true }), 'ninguna ronda');
+  acepta('Pero una gestión se puede cargar igual', () =>
+    barrida.guardar(ayu, sinPlan.id, { medio: 'Telefono', resultado: 'No respondió', proxima_accion: 'Volver a llamar', proxima_fecha: hoy() }));
+  rechaza('Solo Dirección abre una ronda', () => barrida.abrirRonda(ayu, { nombre: 'Ronda 1' }), 'Solo Dirección');
+  const ronda = acepta('Dirección abre la ronda', () => barrida.abrirRonda(dire, { nombre: 'Ronda 1' }));
+  rechaza('No puede haber dos abiertas', () => barrida.abrirRonda(dire, { nombre: 'Ronda 2' }), 'Ya hay una ronda');
+  const cuenta = () => barrida.cobertura(barrida.panorama().filas);
+  const fila = (id) => barrida.panorama().filas.find((f) => f.id === id);
+  ok('Arranca en cero', cuenta().porcentaje === 0 && cuenta().total === 3);
+  ok('Empieza por el de mayor prioridad', barrida.siguiente(ayu).id === conPlan.id);
+
+  const fotoDeParticipacion = () =>
+    JSON.stringify([consultas.indicadores(), todos('SELECT * FROM plan'), todos('SELECT * FROM plan_detalle'), todos('SELECT * FROM reconfirmacion')]);
+  const antes = fotoDeParticipacion();
+  const gestiones = () => uno('SELECT count(*) AS n FROM gestion').n;
+  const habia = gestiones();
+  barrida.guardar(ayu, conPlan.id, {}, { revisar: true });
+  ok('Revisar sin novedades no inventa una gestión', gestiones() === habia && fila(conPlan.id).revisado);
+  ok('Revisar no cambia nada de la participación del club', fotoDeParticipacion() === antes);
+  ok('El porcentaje redondea para abajo', cuenta().porcentaje === 33);
+  ok('Revisarlo otra vez avisa quién lo hizo', barrida.guardar(dire, conPlan.id, {}, { revisar: true }).yaRevisado === 'Persona ayu');
+  barrida.volverAPendiente(ayu, conPlan.id);
+  ok('Se puede volver a dejar pendiente', !fila(conPlan.id).revisado && cuenta().revisados === 0);
+  ok(
+    'Y queda en el historial del club',
+    ['barrida.revisado', 'barrida.pendiente'].every((t) => consultas.historialGeneral({ tipo: t }).some((h) => h.entidad_id === conPlan.id)),
+  );
+
+  barrida.saltar(ayu, conPlan.id);
+  ok('Lo salteado queda para el final', barrida.siguiente(ayu).id === sinPlan.id);
+  ok('Un ayudante no recibe los clubes que contacta Dirección', barrida.siguiente(ayu, {}, sinPlan.id).id === conPlan.id);
+  rechaza('Ni los puede cargar', () => barrida.guardar(ayu, directo.id, { nota: 'x' }), 'Dirección');
+  acepta('Dirección sí', () => barrida.guardar(dire, directo.id, { nota: 'Hablado en la cena' }));
+  ok('Una nota sola no cuenta como contacto', !fila(directo.id).ultimaGestion && fila(directo.id).contacto === 'Sin contacto');
+  rechaza('Consulta no carga nada', () => barrida.guardar(mira, sinPlan.id, { nota: 'x' }), 'no podés');
+  rechaza('Un club inactivo no se recorre', () => barrida.guardar(dire, inactivo.id, {}, { revisar: true }), 'no está en la barrida');
+
+  // Gestiones y próxima fecha.
+  const ultima = (id) => fila(id).gestion?.id ?? '';
+  ok('La gestión define contacto y próxima acción', fila(sinPlan.id).contacto === 'No respondió' && fila(sinPlan.id).proxima.accion === 'Volver a llamar');
+  ok('Hoy no está vencido', !fila(sinPlan.id).vencido);
+  const cargar = (id, datos) => barrida.guardar(dire, id, { ultima_gestion: ultima(id), ...datos });
+  rechaza('Dos personas a la vez no se pisan', () => cargar(sinPlan.id, { ultima_gestion: 'otra', nota: 'x' }), 'Otra persona');
+  rechaza('Un contacto pide cómo salió', () => cargar(sinPlan.id, { medio: 'WhatsApp' }), 'cómo salió');
+  rechaza('Una fecha pide qué hacer', () => cargar(sinPlan.id, { proxima_fecha: sumarDias(hoy(), 5) }), 'qué hay que hacer');
+  rechaza('La próxima fecha no puede haber pasado', () =>
+    cargar(sinPlan.id, { proxima_accion: 'Llamar', proxima_fecha: sumarDias(hoy(), -1) }), 'ya pasó');
+  ejecutar(
+    `INSERT INTO gestion (id, club_id, proxima_accion, proxima_fecha, creado_en, creado_por_id) VALUES ('vieja', ?, 'Llamar', ?, ?, 'dire')`,
+    sinPlan.id, sumarDias(hoy(), -1), ahora(),
+  );
+  ok('Un seguimiento con fecha pasada figura vencido', barrida.filtrar(barrida.panorama().filas, { lista: 'vencidos' }).map((f) => f.id).join() === sinPlan.id);
+  acepta('Guardar sin tocar la fecha vencida no se traba', () =>
+    cargar(sinPlan.id, { nota: 'Otra nota', proxima_accion: 'Llamar', proxima_fecha: sumarDias(hoy(), -1) }));
+  rechaza('Una gestión no se modifica', () => ejecutar("UPDATE gestion SET nota = 'otra'"), 'no se modifica');
+  rechaza('Ni se borra', () => ejecutar('DELETE FROM gestion'), 'no se borra');
+
+  // Con ficha de reconfirmación, la fecha es una sola: la de la ficha.
+  const reunion = reuniones.crear(dire, plan.id, { fecha: sumarDias(hoy(), -1), hora: '10:00', director1_id: 'dire', acta_responsable_id: 'ayu' });
+  reuniones.programar(dire, reunion.id);
+  ok('Una reunión programada es la próxima acción', fila(conPlan.id).proxima.origen === 'reunion' && fila(conPlan.id).contacto === 'Con reunión acordada');
+  reuniones.guardarActa(ayu, reunion.id, {
+    delegados_presentes: 'Delegado', acta: 'Se habló', devolucion_club: 'Bien', proximo_paso: 'Llamar', [`acordado_${disciplina.id}`]: 'Mantiene',
+  });
+  reuniones.marcarRealizada(dire, reunion.id);
+  reuniones.enviarActaARevision(ayu, reunion.id);
+  reuniones.aprobarActa(dire, reunion.id);
+  ok('La reunión hecha cuenta como gestión', fila(conPlan.id).ultimaGestion.texto === 'Reunión' && fila(conPlan.id).contacto === 'Se reunió');
+  ejecutar(
+    `INSERT INTO gestion (id, club_id, medio, resultado, proxima_accion, creado_en, creado_por_id)
+     VALUES ('previa', ?, 'Telefono', 'No respondió', 'Insistir', ?, 'dire')`,
+    conPlan.id, `${sumarDias(hoy(), -5)}T10:00:00-03:00`,
+  );
+  ok('Una gestión anterior a la reunión ya no manda', fila(conPlan.id).contacto === 'Se reunió' && fila(conPlan.id).pedido.accion === null);
+  const ficha = reconfirmaciones.crear(dire, plan.id, { fecha_prevista: sumarDias(hoy(), 10), responsable_id: 'ayu' });
+  ok('Con la ficha abierta manda su fecha', fila(conPlan.id).proxima.fecha === sumarDias(hoy(), 10));
+  barrida.guardar(ayu, conPlan.id, {
+    ultima_gestion: ultima(conPlan.id), ficha_version: ficha.version, proxima_accion: 'Llamar', proxima_fecha: sumarDias(hoy(), 12),
+  });
+  ok(
+    'Moverla desde la barrida mueve la ficha, sin guardar otra fecha',
+    reconfirmaciones.obtener(ficha.id).fecha_prevista === sumarDias(hoy(), 12) && fila(conPlan.id).gestion.proxima_fecha === null &&
+      fila(conPlan.id).proxima.fecha === sumarDias(hoy(), 12) && fila(conPlan.id).proxima.accion === 'Llamar',
+  );
+  rechaza('Si otra persona movió la ficha, no se pisa', () =>
+    barrida.guardar(ayu, conPlan.id, {
+      ultima_gestion: ultima(conPlan.id), ficha_version: ficha.version, proxima_accion: 'Llamar', proxima_fecha: sumarDias(hoy(), 14),
+    }));
+  ok('Y tampoco queda una gestión a medias', fila(conPlan.id).proxima.fecha === sumarDias(hoy(), 12));
+
+  // Responsable y pantallas.
+  const enviar = (usuario, ruta, campos = {}) =>
+    atender({
+      req: {
+        method: 'POST',
+        headers: { host: 'localhost', cookie: auth.cookieSesion(usuario.id).split(';')[0], referer: 'http://localhost/barrida' },
+        socket: { remoteAddress: '127.0.0.1' },
+      },
+      url: new URL(`http://localhost${ruta}`),
+      leerCuerpo: async () => new URLSearchParams({ csrf: auth.tokenCsrf(usuario.id), ...campos }).toString(),
+    });
+  const abrir = (usuario, ruta) =>
+    atender({
+      req: {
+        method: 'GET',
+        headers: { host: 'localhost', cookie: usuario ? auth.cookieSesion(usuario.id).split(';')[0] : '' },
+        socket: { remoteAddress: '127.0.0.1' },
+      },
+      url: new URL(`http://localhost${ruta}`),
+      leerCuerpo: async () => '',
+    });
+  const destino = (r) => r.cabeceras.find(([n]) => n === 'location')?.[1];
+
+  await enviar(ayu, `/barrida/clubes/${sinPlan.id}/responsable`, { responsable_id: 'ayu' });
+  ok('Un ayudante no asigna responsables', !clubes.obtener(sinPlan.id).responsable_id);
+  await enviar(dire, `/barrida/clubes/${sinPlan.id}/responsable`, { responsable_id: 'ayu', version: String(clubes.obtener(sinPlan.id).version) });
+  ok('Dirección sí', clubes.obtener(sinPlan.id).responsable_id === 'ayu');
+  const alSiguiente = await enviar(dire, `/barrida/clubes/${sinPlan.id}?lista=sin-plan`, {
+    accion: 'revisar', ultima_gestion: ultima(sinPlan.id), nota: 'Quedó hablado',
+  });
+  ok('Revisar pasa al siguiente de la misma lista', destino(alSiguiente) === `/barrida/clubes/${directo.id}?lista=sin-plan`, destino(alSiguiente));
+  const alTablero = await enviar(dire, `/barrida/clubes/${directo.id}?lista=sin-plan`, { accion: 'revisar', ultima_gestion: ultima(directo.id) });
+  ok('Al terminar la lista vuelve al tablero', destino(alTablero).startsWith('/barrida?'), destino(alTablero));
+
+  const pantallas = ['/barrida', '/barrida?ver=todos&lista=sin-plan', `/barrida/clubes/${conPlan.id}`, `/barrida/clubes/${inactivo.id}`,
+    `/barrida/clubes/${directo.id}`, '/h', `/reuniones/${reunion.id}/imprimir`, `/clubes/${sinPlan.id}/imprimir`, '/historial', `/clubes/${conPlan.id}`];
+  for (const usuario of [dire, ayu, mira]) {
+    const estados = [];
+    for (const ruta of pantallas) estados.push((await abrir(usuario, ruta)).estado);
+    ok(`${usuario.rol} abre las pantallas nuevas`, estados.every((e) => e === 200), estados.join());
+  }
+  const cerradas = [];
+  for (const ruta of [...pantallas, `/h/${hojas.codigoDe(reunion.id)}`]) cerradas.push((await abrir(cal, ruta)).estado, (await abrir(null, ruta)).estado);
+  ok('Quien solo ve el calendario, o no entró, no abre ninguna', cerradas.every((e) => e === 403 || e === 303), cerradas.join());
+  const comoConsulta = String((await abrir(mira, `/barrida/clubes/${conPlan.id}`)).cuerpo);
+  ok('Consulta no ve los botones de carga', !comoConsulta.includes('Revisado, ir al siguiente') && !comoConsulta.includes('/saltar'));
+  ok('La pantalla aclara que revisado no es confirmado', String((await abrir(dire, '/barrida')).cuerpo).includes('No confirma su participación'));
+
+  // Cierre.
+  rechaza('Solo Dirección cierra la ronda', () => barrida.cerrarRonda(ayu, ronda.id), 'Solo Dirección');
+  const cierre = barrida.cerrarRonda(dire, ronda.id);
+  ok('Al cerrar cuenta revisados y pendientes', cierre.revisados === 2 && cierre.total === 3);
+  alta('Club que llegó después', '3');
+  const guardada = barrida.rondaCerrada(ronda.id);
+  ok('La ronda cerrada guarda su padrón, con lo que quedó sin revisar', guardada.clubes.length === 3 && guardada.clubes.filter((c) => !c.revisado_en).length === 1);
+  ok('Y su pantalla abre', (await abrir(mira, `/barrida/rondas/${ronda.id}`)).estado === 200);
+  rechaza('La base no deja cambiarla', () => ejecutar("UPDATE barrida_ronda SET nombre = 'Otra'"), 'cerrada');
+  rechaza('Ni lo que se revisó', () => ejecutar('UPDATE barrida_revision SET revisado_en = NULL, revisado_por_id = NULL'), 'cerrada');
+  rechaza('Ni borrarlo', () => ejecutar('DELETE FROM barrida_revision'), 'no se borra');
+  acepta('Se abre otra ronda', () => barrida.abrirRonda(dire, { nombre: 'Ronda 2' }));
+  ok('La nueva arranca de cero y conserva las gestiones', cuenta().revisados === 0 && cuenta().total === 4 && fila(sinPlan.id).gestion.nota === 'Quedó hablado');
+
+  seccion('Hoja con QR');
+  const codigo = hojas.codigoDe(reunion.id);
+  ok('El código es corto y sin letras que se confundan', /^[2-9A-HJKMNP-TV-Z]{6}$/.test(codigo), codigo);
+  ok('Escanearlo lleva al acta de esa reunión', destino(await abrir(ayu, `/h/${codigo}`)) === `/reuniones/${reunion.id}#acta`);
+  ok('Escrito a mano, en minúsculas y con espacio, también', destino(await abrir(ayu, `/h?codigo=${codigo.slice(0, 3).toLowerCase()}+${codigo.slice(3)}`)) === `/reuniones/${reunion.id}#acta`);
+  ok('Un código que no existe no abre nada', (await abrir(ayu, '/h/222222')).estado === 404);
+
+  // Escanear sin haber ingresado: después de entrar, se abre la hoja.
+  const accesos = await import('../server/dominio/accesos.js');
+  const ingreso = await import('../server/dominio/ingreso.js');
+  let origen = 0;
+  const conCookies = (metodo, ruta, cookie, campos = {}) =>
+    atender({
+      req: { method: metodo, headers: { host: 'localhost', cookie }, socket: { remoteAddress: `10.0.0.${(origen += 1)}` } },
+      url: new URL(`http://localhost${ruta}`),
+      leerCuerpo: async () => new URLSearchParams({ csrf: auth.tokenCsrf(null), ...campos }).toString(),
+    });
+  const cookieHoja = (r) => r.cabeceras.map(([, v]) => v).find((v) => v.startsWith('futsala_hoja='));
+  const escaneo = await conCookies('GET', `/h/${codigo}`, '');
+  const pendiente = cookieHoja(escaneo).split(';')[0];
+  ok('Sin sesión lleva al ingreso y recuerda la hoja', destino(escaneo) === '/sesion' && pendiente === `futsala_hoja=${codigo}` && cookieHoja(escaneo).includes('HttpOnly'));
+  ok('No dice si el código existe', destino(await conCookies('GET', '/h/222222', '')) === '/sesion');
+  ok('Un código con otra forma no se recuerda', !cookieHoja(await conCookies('GET', '/h?codigo=https://otro.example', '')));
+  ingreso.cambiarClave(ayu, { clave: 'Una clave larga 2027!', repetir: 'Una clave larga 2027!' });
+  const conClave = (cookie) => conCookies('POST', '/sesion/clave', cookie, { email: ayu.email, clave: 'Una clave larga 2027!' });
+  const entro = await conClave(pendiente);
+  ok('Con contraseña vuelve a la hoja y olvida el pedido', destino(entro) === `/h/${codigo}` && cookieHoja(entro)?.includes('Max-Age=0'), destino(entro));
+  const conEnlace = await conCookies('POST', '/entrar', pendiente, { token: accesos.solicitar(ayu.email).token });
+  ok('Con enlace de acceso también', destino(conEnlace) === `/h/${codigo}`, destino(conEnlace));
+  // Con Google, de punta a punta, con un token firmado con una clave de prueba.
+  const { generateKeyPairSync, sign: firmarRsa } = await import('node:crypto');
+  const firebase = await import('../server/lib/firebase.js');
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  firebase.usarClavesDePrueba(new Map([['k1', publicKey]]));
+  const variables = {
+    FUTSALA_FIREBASE_PROJECT_ID: 'futsala-prueba', FUTSALA_FIREBASE_API_KEY: 'x'.repeat(30),
+    FUTSALA_FIREBASE_AUTH_DOMAIN: 'prueba.invalid', FUTSALA_FIREBASE_APP_ID: '1:1:web:a',
+  };
+  Object.assign(process.env, variables);
+  const parte = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const s = Math.floor(Date.now() / 1000);
+  const credencial = `${parte({ alg: 'RS256', kid: 'k1' })}.${parte({
+    iss: 'https://securetoken.google.com/futsala-prueba', aud: 'futsala-prueba', sub: 'u', iat: s, exp: s + 3600, auth_time: s,
+    email: mira.email, email_verified: true, name: 'Mira', firebase: { sign_in_provider: 'google.com', identities: { 'google.com': ['mira-1'] } },
+  })}`;
+  const conGoogle = await conCookies('POST', '/sesion/google', `${firebase.cookieDesafio().split(';')[0]}; ${pendiente}`, {
+    credencial: `${credencial}.${firmarRsa('RSA-SHA256', Buffer.from(credencial), privateKey).toString('base64url')}`,
+  });
+  for (const nombre of Object.keys(variables)) delete process.env[nombre];
+  ok('Con Google también', destino(conGoogle) === `/h/${codigo}`, destino(conGoogle));
+  ok('Sin hoja pendiente va a Inicio', destino(await conClave('')) === '/');
+  for (const mala of ['https://otro.example', '//otro.example', '/admin', '%2F%2Fotro', `${codigo}/../..`]) {
+    ok(`Una cookie alterada no desvía el ingreso (${mala})`, destino(await conClave(`futsala_hoja=${mala}`)) === '/');
+  }
+  const hoja = String((await abrir(ayu, `/reuniones/${reunion.id}/imprimir`)).cuerpo);
+  ok('La hoja trae el QR y el código a la vista', hoja.includes('Código QR de esta hoja') && hoja.includes(`<b>${codigo}</b>`));
+  const sinReunion = String((await abrir(ayu, `/clubes/${sinPlan.id}/imprimir`)).cuerpo);
+  ok('Sin reunión sale sin código y lo dice', !sinReunion.includes('Código QR') && sinReunion.includes('Sin código'));
+  // Estas dos matrices se leyeron con un lector aparte (jsQR) antes de fijarlas acá.
+  const huella = (texto) => createHash('sha256').update(matriz(texto).map((f) => f.map(Number).join('')).join('\n')).digest('hex').slice(0, 16);
+  ok('El dibujo del QR no cambió', huella('https://futsalagestion.com.ar/h/7KQ4M2') === '45f5fcf7680eb925' && huella('x'.repeat(100)) === '898a791db8daf879');
+  rechaza('Un texto que no entra se rechaza', () => matriz('x'.repeat(107)), 'no entra');
+
+  seccion('Preguntas pendientes por club');
+  const preguntas = await import('../server/dominio/preguntas.js');
+  const florida = alta('Club con dudas', '2');
+  const suPlan = planes.crear(dire, florida.id, {});
+  const [masc, fem, vet] = ['Masculino', 'Femenino', 'Veteranos'].map((nombre) => planes.agregarDisciplina(dire, suPlan.id, { disciplina: nombre }));
+  const hecha = reuniones.crear(dire, suPlan.id, { fecha: sumarDias(hoy(), -1), hora: '15:00', director1_id: 'dire', acta_responsable_id: 'ayu' });
+  reuniones.programar(dire, hecha.id);
+  const escribir = (usuario, extra) =>
+    enviar(usuario, `/reuniones/${hecha.id}/acta`, {
+      version: String(reuniones.obtener(hecha.id).version),
+      delegados_presentes: 'Delegado', acta: 'Se habló', devolucion_club: 'Bien', proximo_paso: 'Llamar', ...extra,
+    });
+  const pendientes = () => preguntas.dePlan(suPlan.id).pendientes.map((p) => p.disciplina).join();
+  const inicial = {
+    [`acordado_${masc.id}`]: 'a confirmar', [`duda_antes_${masc.id}`]: '', [`duda_${masc.id}`]: '1',
+    [`acordado_${fem.id}`]: 'Mantiene', [`duda_antes_${fem.id}`]: '',
+    [`acordado_${vet.id}`]: '', [`duda_antes_${vet.id}`]: '',
+  };
+  await escribir(ayu, inicial);
+  ok('Antes de hacer la reunión no hay nada que preguntar', pendientes() === '');
+  reuniones.marcarRealizada(dire, hecha.id);
+  ok('Pregunta lo marcado con dudas y lo que quedó en blanco, no lo acordado', pendientes() === 'Masculino,Veteranos', pendientes());
+  ok('La barrida lo cuenta y lo lista', fila(florida.id).preguntas.length === 2 && barrida.filtrar(barrida.panorama().filas, { lista: 'con-preguntas' }).map((f) => f.id).includes(florida.id));
+  await escribir(ayu, { ...inicial, [`duda_antes_${masc.id}`]: '1', [`duda_${masc.id}`]: '' });
+  ok('Sacar la casilla saca la pregunta', pendientes() === 'Veteranos');
+  await escribir(ayu, inicial);
+  const actaVista = String((await abrir(ayu, `/reuniones/${hecha.id}`)).cuerpo);
+  ok('La casilla se ve puesta al volver a abrir el acta', actaVista.includes(`name="duda_antes_${masc.id}" value="1"`) && /name="duda_[^"]+" value="1" checked/.test(actaVista));
+
+  const antesDeResponder = fotoDeParticipacion();
+  const responder = (usuario, detalle, desde = `/clubes/${florida.id}`, respuesta = 'Arma dos categorías') =>
+    enviar(usuario, `${desde}/preguntas/${detalle.id}`, { respuesta });
+  await responder(mira, vet);
+  ok('Consulta no responde', pendientes() === 'Masculino,Veteranos');
+  await responder(ayu, vet, undefined, '  ');
+  ok('Una respuesta vacía tampoco', pendientes() === 'Masculino,Veteranos');
+  const volvio = await responder(ayu, vet, `/barrida/clubes/${florida.id}`);
+  ok('Responder cierra la pregunta y vuelve a la misma pantalla', pendientes() === 'Masculino' && destino(volvio) === `/barrida/clubes/${florida.id}#preguntas`, destino(volvio));
+  ok('Queda quién y qué', preguntas.dePlan(suPlan.id).respondidas[0].respuesta.creado_por_nombre === 'Persona ayu' && consultas.historialGeneral({ tipo: 'pregunta.respondida' }).length === 1);
+  rechaza('No se responde dos veces', () => preguntas.responder(ayu, vet.id, { respuesta: 'Otra cosa' }), 'ya no está pendiente');
+  rechaza('Ni lo que ya estaba acordado', () => preguntas.responder(ayu, fem.id, { respuesta: 'Otra cosa' }), 'ya no está pendiente');
+  ok('Responder no cambia plan, acuerdos ni reconfirmación', fotoDeParticipacion() === antesDeResponder);
+
+  preguntas.responder(ayu, masc.id, { respuesta: 'Mantiene Zona B' });
+  await escribir(ayu, { ...inicial, [`duda_antes_${masc.id}`]: '1' });
+  ok('Un acta abierta desde antes no vuelve a abrir lo respondido', pendientes() === '');
+  await escribir(ayu, inicial);
+  ok('Pero se puede volver a marcar a propósito', pendientes() === 'Masculino');
+  reuniones.enviarActaARevision(ayu, hecha.id);
+  acepta('Lo pendiente no traba la aprobación', () => reuniones.aprobarActa(dire, hecha.id));
+  acepta('Con el acta aprobada se puede responder', () => preguntas.responder(dire, masc.id, { respuesta: 'Elite A' }));
+  rechaza('Una respuesta no se modifica', () => ejecutar("UPDATE pregunta_evento SET respuesta = 'x'"), 'no se modifica');
+  rechaza('Ni se borra', () => ejecutar('DELETE FROM pregunta_evento'), 'no se borra');
+  ejecutar('UPDATE club SET contacto_directo = 1 WHERE id = ?', florida.id);
+  rechaza('En un club de contacto directo responde Dirección', () => preguntas.responder(ayu, vet.id, { respuesta: 'Algo' }), 'Dirección');
+  const conFicha = todos('SELECT * FROM reconfirmacion').find((r) => r.plan_id === plan.id);
+  ejecutar("INSERT INTO pregunta_evento (id, detalle_id, reunion_id, tipo, creado_en, creado_por_id) VALUES ('m', ?, ?, 'duda', ?, 'dire')", disciplina.id, reunion.id, ahora());
+  const enFicha = String((await abrir(ayu, `/reconfirmacion/${conFicha.id}`)).cuerpo);
+  ok('La reconfirmación muestra lo que falta preguntar', enFicha.includes(`/reconfirmacion/${conFicha.id}/preguntas/${disciplina.id}`));
+  const pantallasConPreguntas = [`/clubes/${florida.id}`, `/barrida/clubes/${florida.id}`, '/barrida?ver=todos&lista=con-preguntas'];
+  for (const ruta of pantallasConPreguntas) ok(`Abre ${ruta.split('/')[1]} con lo respondido`, (await abrir(mira, ruta)).estado === 200);
+}
+
 // --- Respaldo diario ---------------------------------------------------------
 
 {

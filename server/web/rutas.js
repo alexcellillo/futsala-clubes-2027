@@ -20,6 +20,9 @@ import * as consultas from '../dominio/consultas.js';
 import * as exportar from '../dominio/exportar.js';
 import * as calendario from '../dominio/calendario.js';
 import * as competencias from '../dominio/competencias.js';
+import * as barrida from '../dominio/barrida.js';
+import * as hojas from '../dominio/hojas.js';
+import * as preguntas from '../dominio/preguntas.js';
 import * as bafi from '../dominio/bafi.js';
 import * as ligas from '../dominio/ligas.js';
 import { IDS_UNIDADES, nombreUnidad } from '../lib/unidades.js';
@@ -30,6 +33,7 @@ import * as paginaClub from './paginas/club.js';
 import * as paginaAgenda from './paginas/agenda.js';
 import * as paginaCalendario from './paginas/calendario.js';
 import * as paginaReunion from './paginas/reunion.js';
+import * as paginaBarrida from './paginas/barrida.js';
 import * as paginaBafi from './paginas/bafi.js';
 import * as paginaLigas from './paginas/ligas.js';
 import * as paginaCompromisos from './paginas/compromisos.js';
@@ -105,6 +109,7 @@ export const rutas = [
   ['POST', '/disponibilidad/ausencias/:id/quitar', quitarAusencia],
   ['GET', '/reuniones/nueva', elegirClubParaAgendar],
   ['GET', '/reuniones/:id', verReunion],
+  ['GET', '/reuniones/:id/imprimir', imprimirReunion],
   ['POST', '/reuniones/:id/agenda', accionReunion(reuniones.editarAgenda)],
   ['POST', '/reuniones/:id/programar', accionReunion(reuniones.programar)],
   ['POST', '/reuniones/:id/realizada', accionReunion(reuniones.marcarRealizada)],
@@ -133,6 +138,24 @@ export const rutas = [
   ['POST', '/reconfirmacion/:id/confirmar', confirmarResultado('Confirmado')],
   ['POST', '/reconfirmacion/:id/no-continua', confirmarResultado('No continua')],
   ['POST', '/reconfirmacion/:id/reabrir', accionFicha(reconfirmaciones.reabrir)],
+
+  ['GET', '/barrida', verBarrida],
+  ['GET', '/barrida/siguiente', irAlSiguiente],
+  ['GET', '/barrida/clubes/:id', verClubDeBarrida],
+  ['POST', '/barrida/clubes/:id', guardarEnBarrida],
+  ['POST', '/barrida/clubes/:id/saltar', saltarEnBarrida],
+  ['POST', '/barrida/clubes/:id/pendiente', volverAPendiente],
+  ['POST', '/barrida/clubes/:id/responsable', asignarResponsable],
+  ['POST', '/barrida/clubes/:id/preguntas/:detalle', responderPregunta('/barrida/clubes')],
+  ['POST', '/clubes/:id/preguntas/:detalle', responderPregunta('/clubes')],
+  ['POST', '/reconfirmacion/:id/preguntas/:detalle', responderPregunta('/reconfirmacion')],
+  ['POST', '/barrida/rondas', abrirRonda],
+  ['GET', '/barrida/rondas/:id', verRonda],
+  ['POST', '/barrida/rondas/:id/cerrar', cerrarRonda],
+
+  // El código QR de la hoja impresa apunta acá.
+  ['GET', '/h', abrirHoja],
+  ['GET', '/h/:codigo', abrirHoja],
 
   ['GET', '/historial', verHistorial],
   ['GET', '/indicadores/:clave', verIndicador],
@@ -222,9 +245,14 @@ function frenar(ctx) {
 }
 
 function entrarComo(ctx, usuario, extra = []) {
+  const hoja = hojas.destinoPendiente(auth.leerCookies(ctx.req.headers.cookie));
   return {
-    redirect: '/',
-    cookies: [auth.cookieSesion(usuario.id, { seguro: auth.origenDe(ctx.req).seguro }), ...extra],
+    redirect: hoja || '/',
+    cookies: [
+      auth.cookieSesion(usuario.id, { seguro: auth.origenDe(ctx.req).seguro }),
+      ...(hoja ? [hojas.cookiePendienteBorrar()] : []),
+      ...extra,
+    ],
     aviso: { tono: 'exito', texto: `Entraste como ${usuario.nombre}.` },
   };
 }
@@ -355,12 +383,7 @@ function verEntrar(ctx) {
 }
 
 function entrar(ctx) {
-  const usuario = accesos.usar(ctx.cuerpo.token);
-  return {
-    redirect: '/',
-    cookies: [auth.cookieSesion(usuario.id, { seguro: auth.origenDe(ctx.req).seguro })],
-    aviso: { tono: 'exito', texto: `Entraste como ${usuario.nombre}.` },
-  };
+  return entrarComo(ctx, accesos.usar(ctx.cuerpo.token));
 }
 
 function salir() {
@@ -465,6 +488,8 @@ function verClub(ctx) {
       ...ctx,
       datos: {
         ...datos,
+        preguntas: preguntas.dePlan(datos.plan?.id),
+        puedeResponder: barrida.puedeTrabajar(ctx.usuario, datos.club),
         ...listasDeUsuarios(),
         personas: nombresDelHistorial(),
         similares: clubes.similares(datos.club.nombre, datos.club.id),
@@ -475,36 +500,65 @@ function verClub(ctx) {
   };
 }
 
-/** Hoja de una carilla para llevar a la reunión: se imprime o se guarda como PDF. */
+/** La hoja de la próxima reunión del club; sin reunión, sale sin código. */
 function imprimirClub(ctx) {
   soloLectura(ctx);
   const club = clubes.exigir(ctx.params.id);
   const plan = planes.porClub(club.id, CICLO);
   const proxima = plan
     ? uno(
-        `SELECT m.*, d1.nombre AS director1_nombre, d2.nombre AS director2_nombre,
-                ar.nombre AS acta_responsable_nombre
-         FROM reunion m
-         LEFT JOIN usuario d1 ON d1.id = m.director1_id
-         LEFT JOIN usuario d2 ON d2.id = m.director2_id
-         LEFT JOIN usuario ar ON ar.id = m.acta_responsable_id
-         WHERE m.plan_id = ? AND m.estado IN ('Borrador','Programada')
-         ORDER BY IFNULL(m.inicio, m.creado_en) LIMIT 1`,
+        `SELECT id FROM reunion WHERE plan_id = ? AND estado IN ('Borrador','Programada')
+         ORDER BY IFNULL(inicio, creado_en) LIMIT 1`,
         plan.id,
       )
     : null;
+  return hojaDe(ctx, { club, plan, reunion: proxima && reuniones.conContexto(proxima.id) });
+}
 
+function imprimirReunion(ctx) {
+  soloLectura(ctx);
+  const reunion = reuniones.conContexto(ctx.params.id);
+  if (!reunion) throw new ErrorNoEncontrado('Esa reunión no existe.');
+  return hojaDe(ctx, { club: clubes.exigir(reunion.club_id), plan: planes.obtener(reunion.plan_id), reunion });
+}
+
+/** Hoja de una carilla para llevar a la reunión: se imprime o se guarda como PDF. */
+function hojaDe(ctx, { club, plan, reunion }) {
+  const codigo = reunion ? hojas.codigoDe(reunion.id) : null;
   return {
     html: paginaImprimir.render({
       datos: {
         club,
         plan,
         detalles: plan ? planes.detalles(plan.id) : [],
-        reunion: proxima,
+        reunion,
         ventana: reconfirmaciones.ventana(),
+        codigo,
+        qr: codigo ? `${baseDe(ctx)}/h/${codigo}` : null,
       },
     }),
   };
+}
+
+/** Del código de la hoja al acta de su reunión. Sirve el QR y también escribirlo a mano. */
+function abrirHoja(ctx) {
+  const codigo = ctx.params.codigo ?? ctx.query.get('codigo');
+  if (!ctx.usuario && codigo) {
+    // No se dice si el código existe: eso se ve recién con la sesión iniciada.
+    const pendiente = hojas.cookiePendiente(codigo, { seguro: auth.origenDe(ctx.req).seguro });
+    return {
+      redirect: '/sesion',
+      cookies: pendiente ? [pendiente] : [],
+      aviso: {
+        tono: 'info',
+        texto: 'Ingresá para abrir la hoja.',
+        ayuda: pendiente ? 'Apenas entres, te llevamos a la reunión.' : null,
+      },
+    };
+  }
+  soloLectura(ctx);
+  if (!codigo) return { html: varias.buscarHoja(ctx) };
+  return { redirect: `/reuniones/${hojas.reunionDe(codigo).id}#acta` };
 }
 
 function editarClub(ctx) {
@@ -669,6 +723,7 @@ function verReunion(ctx) {
         // Todas las disciplinas del plan, en el orden de la planilla: el acta se completa
         // recorriéndolas, no buscando las que alguien vinculó antes.
         disciplinas: reuniones.disciplinasParaActa(reunion.id),
+        dudosas: preguntas.dudosas(reunion.plan_id),
         puedeEditarActa: reuniones.puedeEditarActa(ctx.usuario, reunion),
         puedeCrearCompromisos:
           esDireccion ||
@@ -1043,6 +1098,8 @@ function verFichaReconfirmacion(ctx) {
       datos: {
         ficha,
         detalles: planes.detalles(ficha.plan_id),
+        preguntas: preguntas.dePlan(ficha.plan_id),
+        puedeResponder: barrida.puedeTrabajar(ctx.usuario, clubes.exigir(ficha.club_id)),
         esDireccion: auth.esDireccion(ctx.usuario),
         faltantes: reconfirmaciones.faltantesParaConfirmar(ficha.plan_id),
         ventana: reconfirmaciones.ventana(),
@@ -1096,6 +1153,154 @@ function confirmarResultado(resultado) {
       aviso: { tono: 'exito', texto: mensajeDeFicha(ficha) },
     };
   };
+}
+
+// --- Barrida de clubes -------------------------------------------------------
+
+const FILTROS_BARRIDA = ['ver', 'lista', 'responsable', 'q'];
+
+/** Los filtros viajan de un club al siguiente: se recorre lo que se eligió en el tablero. */
+function filtrosDeBarrida(parametros) {
+  const f = Object.fromEntries(FILTROS_BARRIDA.map((c) => [c, parametros.get(c) || '']));
+  return { filtros: { ver: f.ver || 'pendientes', lista: f.lista, responsable: f.responsable, busqueda: f.q }, direccion: f };
+}
+
+function conFiltros(ruta, valores, extra = {}) {
+  const q = new URLSearchParams(Object.entries({ ...valores, ...extra }).filter(([, valor]) => valor));
+  return q.size > 0 ? `${ruta}?${q}` : ruta;
+}
+
+function verBarrida(ctx) {
+  soloLectura(ctx);
+  const { filtros, direccion } = filtrosDeBarrida(ctx.query);
+  const { ronda, filas, afuera } = barrida.panorama();
+  const lista = barrida.filtrar(filas, filtros);
+  const { numero, paginas } = paginaPedida(ctx, lista.length, CLUBES_POR_PAGINA);
+  return {
+    html: paginaBarrida.tablero({
+      ...ctx,
+      datos: {
+        ronda,
+        afuera,
+        cobertura: barrida.cobertura(filas),
+        listas: barrida.LISTAS.map((l) => ({ ...l, cantidad: filas.filter(l.cumple).length })),
+        clubes: lista.slice((numero - 1) * CLUBES_POR_PAGINA, numero * CLUBES_POR_PAGINA),
+        total: lista.length,
+        numero,
+        paginas,
+        filtros,
+        enlace: (ruta, extra) => conFiltros(ruta, direccion, extra),
+        cerradas: barrida.rondasCerradas(),
+        ...listasDeUsuarios(),
+      },
+    }),
+  };
+}
+
+function irAlSiguiente(ctx) {
+  soloLectura(ctx);
+  const { filtros, direccion } = filtrosDeBarrida(ctx.query);
+  return pasarA(barrida.siguiente(ctx.usuario, filtros), direccion);
+}
+
+/** Manda al club que toca; si no queda ninguno, al tablero. */
+function pasarA(club, direccion, aviso = null) {
+  if (club) return { redirect: conFiltros(`/barrida/clubes/${club.id}`, direccion), aviso };
+  return {
+    redirect: conFiltros('/barrida', direccion),
+    aviso: { tono: 'exito', texto: [aviso?.texto, 'No te quedan clubes pendientes en esta lista.'].filter(Boolean).join(' ') },
+  };
+}
+
+function verClubDeBarrida(ctx) {
+  soloLectura(ctx);
+  const datos = barrida.deClub(ctx.params.id);
+  const { direccion } = filtrosDeBarrida(ctx.query);
+  return {
+    html: paginaBarrida.unClub({
+      ...ctx,
+      datos: {
+        ...datos,
+        club: datos.fila || clubes.exigir(ctx.params.id),
+        puedeTrabajar: Boolean(datos.fila) && barrida.puedeTrabajar(ctx.usuario, datos.fila),
+        vigente: datos.fila ? barrida.vigente(datos.fila) : null,
+        preguntas: preguntas.dePlan(datos.fila?.plan_id),
+        enlace: (ruta) => conFiltros(ruta, direccion),
+        ...listasDeUsuarios(),
+      },
+    }),
+  };
+}
+
+function guardarEnBarrida(ctx) {
+  const { filtros, direccion } = filtrosDeBarrida(ctx.query);
+  const revisar = ctx.cuerpo.accion !== 'guardar';
+  const { fila, gestion, yaRevisado } = barrida.guardar(ctx.usuario, ctx.params.id, ctx.cuerpo, { revisar });
+  if (!revisar) {
+    return {
+      redirect: conFiltros(`/barrida/clubes/${fila.id}`, direccion),
+      aviso: gestion
+        ? { tono: 'exito', texto: 'Guardamos la gestión.', ayuda: fila.revisado ? null : 'El club sigue pendiente de revisar.' }
+        : { tono: 'info', texto: 'No había nada nuevo para guardar.' },
+    };
+  }
+  return pasarA(barrida.siguiente(ctx.usuario, filtros), direccion, {
+    tono: 'exito',
+    texto: yaRevisado ? `${fila.nombre} ya lo había revisado ${yaRevisado}.` : `${fila.nombre}: revisado.`,
+  });
+}
+
+function saltarEnBarrida(ctx) {
+  const { filtros, direccion } = filtrosDeBarrida(ctx.query);
+  const fila = barrida.saltar(ctx.usuario, ctx.params.id);
+  return pasarA(barrida.siguiente(ctx.usuario, filtros, fila.id), direccion, {
+    tono: 'info',
+    texto: `Dejamos ${fila.nombre} para el final.`,
+  });
+}
+
+function volverAPendiente(ctx) {
+  const fila = barrida.volverAPendiente(ctx.usuario, ctx.params.id);
+  return { redirect: `/barrida/clubes/${fila.id}`, aviso: { tono: 'exito', texto: `${fila.nombre} vuelve a estar pendiente.` } };
+}
+
+function asignarResponsable(ctx) {
+  const club = clubes.asignarResponsable(ctx.usuario, ctx.params.id, ctx.cuerpo);
+  const { direccion } = filtrosDeBarrida(ctx.query);
+  return {
+    redirect: conFiltros(`/barrida/clubes/${club.id}`, direccion),
+    aviso: { tono: 'exito', texto: 'Guardamos el responsable.' },
+  };
+}
+
+/** Vuelve a la pantalla desde la que se respondió, con los filtros de la barrida si había. */
+function responderPregunta(pantalla) {
+  return (ctx) => {
+    const { disciplina } = preguntas.responder(ctx.usuario, ctx.params.detalle, ctx.cuerpo);
+    const { direccion } = filtrosDeBarrida(ctx.query);
+    return {
+      redirect: `${conFiltros(`${pantalla}/${ctx.params.id}`, direccion)}#preguntas`,
+      aviso: { tono: 'exito', texto: `Anotamos lo que respondió el club sobre ${disciplina}.` },
+    };
+  };
+}
+
+function abrirRonda(ctx) {
+  const ronda = barrida.abrirRonda(ctx.usuario, ctx.cuerpo);
+  return { redirect: '/barrida', aviso: { tono: 'exito', texto: `Empezó ${ronda.nombre}.` } };
+}
+
+function cerrarRonda(ctx) {
+  const { nombre, revisados, total } = barrida.cerrarRonda(ctx.usuario, ctx.params.id);
+  return {
+    redirect: `/barrida/rondas/${ctx.params.id}`,
+    aviso: { tono: 'exito', texto: `Cerramos ${nombre}: ${revisados} de ${total} clubes revisados.` },
+  };
+}
+
+function verRonda(ctx) {
+  soloLectura(ctx);
+  return { html: paginaBarrida.ronda({ ...ctx, datos: barrida.rondaCerrada(ctx.params.id) }) };
 }
 
 // --- Historial e indicadores -------------------------------------------------

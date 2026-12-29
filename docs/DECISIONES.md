@@ -332,6 +332,33 @@ código que usaba el equipo.
 - **A ensayo se entra sin enlace**, directamente como una persona ficticia. Hacen falta tres cosas a
   la vez (configuración, dominio y correo ficticio) y producción no cumple las dos primeras.
 
+## Barrida de clubes y hoja con QR
+
+Decidido con Alex el 29/12/2026.
+
+- **Revisado no es confirmado.** La barrida no toca plan, acta ni ficha: la participación sale
+  solo de la reconfirmación aprobada. Hay una prueba que lo compara.
+- **El padrón se calcula y no se copia.** Entran los clubes activos, salvo los definidos solo
+  para BAFI y sin plan de Futsala; la pantalla dice quiénes quedan afuera. Al cerrar la ronda
+  se guarda una fila por club, también de los que no se revisaron.
+- **Una sola fecha de seguimiento por club.** Con la ficha de reconfirmación abierta es la de
+  la ficha, y moverla desde la barrida la mueve ahí. Si no, la de la última gestión, la
+  reunión programada o la que dejó el acta.
+- **Las gestiones se agregan, no se editan.** Si otra persona cargó una mientras tanto, se
+  avisa en vez de pisarla. Revisar sin novedades no crea ninguna.
+- **El código de la hoja no se guarda**: sale del identificador de la reunión. Abre el acta solo
+  a quien tiene sesión, así que perder una hoja no da acceso a nada.
+- **Quien escanea sin haber ingresado vuelve a la hoja al entrar**, con cualquiera de las
+  formas de ingreso. Se recuerda 30 minutos, en ese navegador, solo el código de seis
+  caracteres y nunca una dirección, para que el ingreso no pueda llevar a otro sitio.
+- **El QR se dibuja acá** (`server/lib/qr.js`), sin dependencias ni servicios externos.
+- **Lo que quedó en blanco en una reunión realizada es una pregunta pendiente** (Alex,
+  29/12/2026). Se calcula, no se guarda. Lo escrito con dudas ("a confirmar") se marca con una
+  casilla en el acta. En `pregunta_evento` queda la marca y la respuesta, sin modificar nunca
+  una fila. Responder no toca el acta, ni aprobada ni en borrador: si cambia un acuerdo, se
+  confirma en la reconfirmación.
+- Quedan para después: zonas por equipo, foto de la hoja y lectura con IA.
+
 ## Lo que no se hizo a propósito
 
 - Cobros, jugadores, torneos y administración deportiva: fuera de alcance.
