@@ -241,9 +241,14 @@ function frenar(ctx) {
 }
 
 function entrarComo(ctx, usuario, extra = []) {
+  const hoja = hojas.destinoPendiente(auth.leerCookies(ctx.req.headers.cookie));
   return {
-    redirect: '/',
-    cookies: [auth.cookieSesion(usuario.id, { seguro: auth.origenDe(ctx.req).seguro }), ...extra],
+    redirect: hoja || '/',
+    cookies: [
+      auth.cookieSesion(usuario.id, { seguro: auth.origenDe(ctx.req).seguro }),
+      ...(hoja ? [hojas.cookiePendienteBorrar()] : []),
+      ...extra,
+    ],
     aviso: { tono: 'exito', texto: `Entraste como ${usuario.nombre}.` },
   };
 }
@@ -374,12 +379,7 @@ function verEntrar(ctx) {
 }
 
 function entrar(ctx) {
-  const usuario = accesos.usar(ctx.cuerpo.token);
-  return {
-    redirect: '/',
-    cookies: [auth.cookieSesion(usuario.id, { seguro: auth.origenDe(ctx.req).seguro })],
-    aviso: { tono: 'exito', texto: `Entraste como ${usuario.nombre}.` },
-  };
+  return entrarComo(ctx, accesos.usar(ctx.cuerpo.token));
 }
 
 function salir() {
@@ -536,8 +536,21 @@ function hojaDe(ctx, { club, plan, reunion }) {
 
 /** Del código de la hoja al acta de su reunión. Sirve el QR y también escribirlo a mano. */
 function abrirHoja(ctx) {
-  soloLectura(ctx);
   const codigo = ctx.params.codigo ?? ctx.query.get('codigo');
+  if (!ctx.usuario && codigo) {
+    // No se dice si el código existe: eso se ve recién con la sesión iniciada.
+    const pendiente = hojas.cookiePendiente(codigo, { seguro: auth.origenDe(ctx.req).seguro });
+    return {
+      redirect: '/sesion',
+      cookies: pendiente ? [pendiente] : [],
+      aviso: {
+        tono: 'info',
+        texto: 'Ingresá para abrir la hoja.',
+        ayuda: pendiente ? 'Apenas entres, te llevamos a la reunión.' : null,
+      },
+    };
+  }
+  soloLectura(ctx);
   if (!codigo) return { html: varias.buscarHoja(ctx) };
   return { redirect: `/reuniones/${hojas.reunionDe(codigo).id}#acta` };
 }

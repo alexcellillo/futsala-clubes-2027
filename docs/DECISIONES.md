@@ -348,6 +348,9 @@ Decidido con Alex el 29/12/2026.
   avisa en vez de pisarla. Revisar sin novedades no crea ninguna.
 - **El código de la hoja no se guarda**: sale del identificador de la reunión. Abre el acta solo
   a quien tiene sesión, así que perder una hoja no da acceso a nada.
+- **Quien escanea sin haber ingresado vuelve a la hoja al entrar**, con cualquiera de las
+  formas de ingreso. Se recuerda 30 minutos, en ese navegador, solo el código de seis
+  caracteres y nunca una dirección, para que el ingreso no pueda llevar a otro sitio.
 - **El QR se dibuja acá** (`server/lib/qr.js`), sin dependencias ni servicios externos.
 - Quedan para después: zonas por equipo, foto de la hoja y lectura con IA.
 

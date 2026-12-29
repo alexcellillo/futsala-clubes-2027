@@ -3154,6 +3154,54 @@ seccion('27. La misma aplicación corre en Cloudflare');
   ok('Escanearlo lleva al acta de esa reunión', destino(await abrir(ayu, `/h/${codigo}`)) === `/reuniones/${reunion.id}#acta`);
   ok('Escrito a mano, en minúsculas y con espacio, también', destino(await abrir(ayu, `/h?codigo=${codigo.slice(0, 3).toLowerCase()}+${codigo.slice(3)}`)) === `/reuniones/${reunion.id}#acta`);
   ok('Un código que no existe no abre nada', (await abrir(ayu, '/h/222222')).estado === 404);
+
+  // Escanear sin haber ingresado: después de entrar, se abre la hoja.
+  const accesos = await import('../server/dominio/accesos.js');
+  const ingreso = await import('../server/dominio/ingreso.js');
+  let origen = 0;
+  const conCookies = (metodo, ruta, cookie, campos = {}) =>
+    atender({
+      req: { method: metodo, headers: { host: 'localhost', cookie }, socket: { remoteAddress: `10.0.0.${(origen += 1)}` } },
+      url: new URL(`http://localhost${ruta}`),
+      leerCuerpo: async () => new URLSearchParams({ csrf: auth.tokenCsrf(null), ...campos }).toString(),
+    });
+  const cookieHoja = (r) => r.cabeceras.map(([, v]) => v).find((v) => v.startsWith('futsala_hoja='));
+  const escaneo = await conCookies('GET', `/h/${codigo}`, '');
+  const pendiente = cookieHoja(escaneo).split(';')[0];
+  ok('Sin sesión lleva al ingreso y recuerda la hoja', destino(escaneo) === '/sesion' && pendiente === `futsala_hoja=${codigo}` && cookieHoja(escaneo).includes('HttpOnly'));
+  ok('No dice si el código existe', destino(await conCookies('GET', '/h/222222', '')) === '/sesion');
+  ok('Un código con otra forma no se recuerda', !cookieHoja(await conCookies('GET', '/h?codigo=https://otro.example', '')));
+  ingreso.cambiarClave(ayu, { clave: 'Una clave larga 2027!', repetir: 'Una clave larga 2027!' });
+  const conClave = (cookie) => conCookies('POST', '/sesion/clave', cookie, { email: ayu.email, clave: 'Una clave larga 2027!' });
+  const entro = await conClave(pendiente);
+  ok('Con contraseña vuelve a la hoja y olvida el pedido', destino(entro) === `/h/${codigo}` && cookieHoja(entro)?.includes('Max-Age=0'), destino(entro));
+  const conEnlace = await conCookies('POST', '/entrar', pendiente, { token: accesos.solicitar(ayu.email).token });
+  ok('Con enlace de acceso también', destino(conEnlace) === `/h/${codigo}`, destino(conEnlace));
+  // Con Google, de punta a punta, con un token firmado con una clave de prueba.
+  const { generateKeyPairSync, sign: firmarRsa } = await import('node:crypto');
+  const firebase = await import('../server/lib/firebase.js');
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  firebase.usarClavesDePrueba(new Map([['k1', publicKey]]));
+  const variables = {
+    FUTSALA_FIREBASE_PROJECT_ID: 'futsala-prueba', FUTSALA_FIREBASE_API_KEY: 'x'.repeat(30),
+    FUTSALA_FIREBASE_AUTH_DOMAIN: 'prueba.invalid', FUTSALA_FIREBASE_APP_ID: '1:1:web:a',
+  };
+  Object.assign(process.env, variables);
+  const parte = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const s = Math.floor(Date.now() / 1000);
+  const credencial = `${parte({ alg: 'RS256', kid: 'k1' })}.${parte({
+    iss: 'https://securetoken.google.com/futsala-prueba', aud: 'futsala-prueba', sub: 'u', iat: s, exp: s + 3600, auth_time: s,
+    email: mira.email, email_verified: true, name: 'Mira', firebase: { sign_in_provider: 'google.com', identities: { 'google.com': ['mira-1'] } },
+  })}`;
+  const conGoogle = await conCookies('POST', '/sesion/google', `${firebase.cookieDesafio().split(';')[0]}; ${pendiente}`, {
+    credencial: `${credencial}.${firmarRsa('RSA-SHA256', Buffer.from(credencial), privateKey).toString('base64url')}`,
+  });
+  for (const nombre of Object.keys(variables)) delete process.env[nombre];
+  ok('Con Google también', destino(conGoogle) === `/h/${codigo}`, destino(conGoogle));
+  ok('Sin hoja pendiente va a Inicio', destino(await conClave('')) === '/');
+  for (const mala of ['https://otro.example', '//otro.example', '/admin', '%2F%2Fotro', `${codigo}/../..`]) {
+    ok(`Una cookie alterada no desvía el ingreso (${mala})`, destino(await conClave(`futsala_hoja=${mala}`)) === '/');
+  }
   const hoja = String((await abrir(ayu, `/reuniones/${reunion.id}/imprimir`)).cuerpo);
   ok('La hoja trae el QR y el código a la vista', hoja.includes('Código QR de esta hoja') && hoja.includes(`<b>${codigo}</b>`));
   const sinReunion = String((await abrir(ayu, `/clubes/${sinPlan.id}/imprimir`)).cuerpo);
