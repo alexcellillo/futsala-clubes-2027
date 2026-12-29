@@ -616,6 +616,7 @@ function restaurarRespaldoPropio(tablas) {
         );
       }
     }
+    insertarFilas('pregunta_evento', tablas.pregunta_evento);
     insertarFilas('historial', tablas.historial);
     insertarFilas('conflicto', tablas.conflicto);
   });

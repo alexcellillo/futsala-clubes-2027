@@ -848,3 +848,38 @@ CREATE TRIGGER IF NOT EXISTS barrida_revision_sin_borrar BEFORE DELETE ON barrid
 BEGIN
   SELECT RAISE(ABORT, 'Lo revisado en una ronda no se borra');
 END;
+
+-- ---------------------------------------------------------------------------
+-- Preguntas pendientes por club: lo que una reunion dejo sin hablar o con dudas en una
+-- disciplina. La que sale de un renglon en blanco no se guarda, se calcula; aca queda lo que
+-- alguien marco como dudoso y lo que el club respondio. Cada fila es un hecho y no se toca:
+-- la ultima dice como esta. Responder no cambia el acta ni confirma al club.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS pregunta_evento (
+  id              TEXT PRIMARY KEY,
+  detalle_id      TEXT NOT NULL REFERENCES plan_detalle(id) ON DELETE RESTRICT,
+  reunion_id      TEXT NOT NULL REFERENCES reunion(id) ON DELETE RESTRICT,
+  tipo            TEXT NOT NULL CHECK (tipo IN ('duda', 'sin duda', 'respuesta')),
+  respuesta       TEXT,
+  creado_en       TEXT NOT NULL,
+  creado_por_id   TEXT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+  CHECK ((tipo = 'respuesta') = (respuesta IS NOT NULL AND length(trim(respuesta)) > 0))
+);
+
+CREATE INDEX IF NOT EXISTS pregunta_evento_detalle_idx ON pregunta_evento (detalle_id);
+
+CREATE TRIGGER IF NOT EXISTS pregunta_evento_mismo_plan BEFORE INSERT ON pregunta_evento
+WHEN (SELECT plan_id FROM plan_detalle WHERE id = NEW.detalle_id) IS NOT (SELECT plan_id FROM reunion WHERE id = NEW.reunion_id)
+BEGIN
+  SELECT RAISE(ABORT, 'La disciplina y la reunion de una pregunta son del mismo plan');
+END;
+
+CREATE TRIGGER IF NOT EXISTS pregunta_evento_sin_modificar BEFORE UPDATE ON pregunta_evento
+BEGIN
+  SELECT RAISE(ABORT, 'Una respuesta no se modifica');
+END;
+
+CREATE TRIGGER IF NOT EXISTS pregunta_evento_sin_borrar BEFORE DELETE ON pregunta_evento
+BEGIN
+  SELECT RAISE(ABORT, 'Una respuesta no se borra');
+END;

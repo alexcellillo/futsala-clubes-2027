@@ -189,7 +189,7 @@ export function render({ usuario, csrf, avisos, datos }) {
                   valor: reunion.fecha_recontacto,
                   ayuda: 'La fecha en que se vuelve a hablar para que el club confirme. Con esta fecha arranca la ficha de reconfirmación.',
                 })}
-                ${acordado({ reunion, disciplinas, editable: true })}
+                ${acordado({ reunion, disciplinas, dudosas: datos.dudosas, editable: true })}
                 <div class="acciones-fila">
                   ${ui.boton('Guardar acta', { clase: 'boton' })}
                   ${reunion.estado === 'Programada'
@@ -208,7 +208,7 @@ export function render({ usuario, csrf, avisos, datos }) {
                 ${ui.dato('Próximo paso', parrafos(reunion.proximo_paso))}
                 ${ui.dato('Cuándo reconfirmamos', ui.fecha(reunion.fecha_recontacto))}
               `)}
-              ${acordado({ reunion, disciplinas, editable: false })}`}
+              ${acordado({ reunion, disciplinas, dudosas: datos.dudosas, editable: false })}`}
         ${actaBloqueada && !reunion.fecha_recontacto
           ? ui.aviso(
               'Esta acta no dejó fecha para reconfirmar. La ficha de reconfirmación va a pedir una a mano.',
@@ -344,7 +344,7 @@ function tarjetaNota({ csrf, reunion, puedeEscribir, planAbierto }) {
  * Honor B", "baja Femenino", "lo define en diciembre"), que es como se acuerda de
  * verdad; el número, si alguna vez hay uno, lo confirma el club en la reconfirmación.
  */
-function acordado({ reunion, disciplinas, editable }) {
+function acordado({ reunion, disciplinas, dudosas, editable }) {
   const deOtraActa = (d) => d.reunion_acuerdo_id && d.reunion_acuerdo_id !== reunion.id;
 
   const celda = (d) => {
@@ -353,16 +353,18 @@ function acordado({ reunion, disciplinas, editable }) {
         <span class="menor">🔒 lo acordó el acta del ${fechaCorta(d.acuerdo_inicio)}</span>`;
     }
     if (editable) {
-      return ui.entradaArea({
+      return html`${ui.entradaArea({
         nombre: `acordado_${d.id}`,
         valor: d.acordado_texto,
         etiqueta: `Lo acordado en ${d.disciplina}`,
         placeholder: 'Mantiene, baja, lo define en diciembre…',
-      });
+      })}
+        <input type="hidden" name="duda_antes_${d.id}" value="${dudosas.has(d.id) ? '1' : ''}">
+        ${ui.casilla({ nombre: `duda_${d.id}`, etiqueta: 'Queda por preguntar', marcada: dudosas.has(d.id) })}`;
     }
-    return d.acordado_texto
+    return html`${d.acordado_texto
       ? html`<span class="texto-largo">${d.acordado_texto}</span>`
-      : html`<span class="sin-dato">sin cargar</span>`;
+      : html`<span class="sin-dato">sin cargar</span>`} ${dudosas.has(d.id) ? ui.estado('Queda por preguntar', { tono: 'aviso' }) : ''}`;
   };
 
   return html`
@@ -385,8 +387,9 @@ function acordado({ reunion, disciplinas, editable }) {
     })}
     ${editable
       ? html`<p class="menor">
-          Una disciplina que quede en blanco es una de la que no se habló: no se cuenta como
-          acuerdo y no traba la aprobación del acta.
+          Una disciplina en blanco es una de la que no se habló: no cuenta como acuerdo, no traba
+          la aprobación y, con la reunión realizada, queda en el club como pregunta pendiente. Si
+          anotás algo que falta definir, marcá “Queda por preguntar”.
         </p>`
       : ''}`;
 }

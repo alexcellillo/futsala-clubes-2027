@@ -10,6 +10,7 @@ import { registrar } from './registro.js';
 import * as clubes from './clubes.js';
 import * as ligas from './ligas.js';
 import * as reconfirmaciones from './reconfirmaciones.js';
+import * as preguntas from './preguntas.js';
 
 /** Hoy solo Futsala hace barridas. Las tablas ya separan las ligas. */
 const LIGA = 'liga';
@@ -18,6 +19,7 @@ export const RESULTADOS = ['Respondió', 'Espera respuesta', 'No respondió'];
 
 export const LISTAS = [
   { valor: 'vencidos', texto: 'Seguimiento vencido', cumple: (f) => f.vencido },
+  { valor: 'con-preguntas', texto: 'Con preguntas pendientes', cumple: (f) => f.preguntas.length > 0 },
   { valor: 'sin-gestion', texto: 'Sin ninguna gestión', cumple: (f) => !f.ultimaGestion },
   { valor: 'sin-responsable', texto: 'Sin responsable', cumple: (f) => !f.responsable_id },
   { valor: 'sin-plan', texto: 'Sin plan del ciclo', cumple: (f) => !f.plan_id },
@@ -136,6 +138,7 @@ export function panorama() {
   );
   const mapas = {
     gestion: ultimaPor(gestiones, 'club_id'),
+    preguntas: preguntas.pendientesPorPlan(),
     contacto: ultimaPor(gestiones.filter((g) => g.medio), 'club_id'),
     detalles: agrupar(
       todos(`SELECT * FROM plan_detalle d ORDER BY ${ordenPorPlanilla('d')}`),
@@ -188,6 +191,7 @@ function completar(club, mapas, fecha) {
     realizada: reuniones.filter((m) => m.estado === 'Realizada').at(-1) || null,
     programada: reuniones.find((m) => m.estado === 'Programada') || null,
     detalles: mapas.detalles.get(club.plan_id) || [],
+    preguntas: mapas.preguntas.get(club.plan_id) || [],
     revision: mapas.revision.get(club.id) || null,
     // Con el resultado final aprobado ya no hay seguimiento que pedir.
     cerrado: Boolean(ficha?.validada_en) || club.plan_estado === 'Cerrada' || club.plan_estado === 'Archivada',

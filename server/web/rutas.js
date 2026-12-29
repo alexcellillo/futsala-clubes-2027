@@ -22,6 +22,7 @@ import * as calendario from '../dominio/calendario.js';
 import * as competencias from '../dominio/competencias.js';
 import * as barrida from '../dominio/barrida.js';
 import * as hojas from '../dominio/hojas.js';
+import * as preguntas from '../dominio/preguntas.js';
 import * as bafi from '../dominio/bafi.js';
 import * as ligas from '../dominio/ligas.js';
 import { IDS_UNIDADES, nombreUnidad } from '../lib/unidades.js';
@@ -145,6 +146,9 @@ export const rutas = [
   ['POST', '/barrida/clubes/:id/saltar', saltarEnBarrida],
   ['POST', '/barrida/clubes/:id/pendiente', volverAPendiente],
   ['POST', '/barrida/clubes/:id/responsable', asignarResponsable],
+  ['POST', '/barrida/clubes/:id/preguntas/:detalle', responderPregunta('/barrida/clubes')],
+  ['POST', '/clubes/:id/preguntas/:detalle', responderPregunta('/clubes')],
+  ['POST', '/reconfirmacion/:id/preguntas/:detalle', responderPregunta('/reconfirmacion')],
   ['POST', '/barrida/rondas', abrirRonda],
   ['GET', '/barrida/rondas/:id', verRonda],
   ['POST', '/barrida/rondas/:id/cerrar', cerrarRonda],
@@ -484,6 +488,8 @@ function verClub(ctx) {
       ...ctx,
       datos: {
         ...datos,
+        preguntas: preguntas.dePlan(datos.plan?.id),
+        puedeResponder: barrida.puedeTrabajar(ctx.usuario, datos.club),
         ...listasDeUsuarios(),
         personas: nombresDelHistorial(),
         similares: clubes.similares(datos.club.nombre, datos.club.id),
@@ -717,6 +723,7 @@ function verReunion(ctx) {
         // Todas las disciplinas del plan, en el orden de la planilla: el acta se completa
         // recorriéndolas, no buscando las que alguien vinculó antes.
         disciplinas: reuniones.disciplinasParaActa(reunion.id),
+        dudosas: preguntas.dudosas(reunion.plan_id),
         puedeEditarActa: reuniones.puedeEditarActa(ctx.usuario, reunion),
         puedeCrearCompromisos:
           esDireccion ||
@@ -1091,6 +1098,8 @@ function verFichaReconfirmacion(ctx) {
       datos: {
         ficha,
         detalles: planes.detalles(ficha.plan_id),
+        preguntas: preguntas.dePlan(ficha.plan_id),
+        puedeResponder: barrida.puedeTrabajar(ctx.usuario, clubes.exigir(ficha.club_id)),
         esDireccion: auth.esDireccion(ctx.usuario),
         faltantes: reconfirmaciones.faltantesParaConfirmar(ficha.plan_id),
         ventana: reconfirmaciones.ventana(),
@@ -1215,6 +1224,7 @@ function verClubDeBarrida(ctx) {
         club: datos.fila || clubes.exigir(ctx.params.id),
         puedeTrabajar: Boolean(datos.fila) && barrida.puedeTrabajar(ctx.usuario, datos.fila),
         vigente: datos.fila ? barrida.vigente(datos.fila) : null,
+        preguntas: preguntas.dePlan(datos.fila?.plan_id),
         enlace: (ruta) => conFiltros(ruta, direccion),
         ...listasDeUsuarios(),
       },
@@ -1260,6 +1270,18 @@ function asignarResponsable(ctx) {
   return {
     redirect: conFiltros(`/barrida/clubes/${club.id}`, direccion),
     aviso: { tono: 'exito', texto: 'Guardamos el responsable.' },
+  };
+}
+
+/** Vuelve a la pantalla desde la que se respondió, con los filtros de la barrida si había. */
+function responderPregunta(pantalla) {
+  return (ctx) => {
+    const { disciplina } = preguntas.responder(ctx.usuario, ctx.params.detalle, ctx.cuerpo);
+    const { direccion } = filtrosDeBarrida(ctx.query);
+    return {
+      redirect: `${conFiltros(`${pantalla}/${ctx.params.id}`, direccion)}#preguntas`,
+      aviso: { tono: 'exito', texto: `Anotamos lo que respondió el club sobre ${disciplina}.` },
+    };
   };
 }
 

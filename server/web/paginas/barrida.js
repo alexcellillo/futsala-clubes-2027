@@ -3,6 +3,7 @@ import * as ui from '../ui.js';
 import { pagina } from '../layout.js';
 import { esDireccion } from '../../auth.js';
 import { fechaCorta, fechaHoraCorta } from '../../lib/fechas.js';
+import { tarjetaPreguntas } from './preguntas.js';
 import { RESULTADOS } from '../../dominio/barrida.js';
 
 const MEDIOS = [
@@ -177,6 +178,9 @@ function alertas(f) {
     ${f.activo !== 1 ? ui.estado('Club inactivo', { tono: 'neutro' }) : ''}
     ${f.vencido ? ui.estado('Seguimiento vencido', { tono: 'alerta' }) : ''}
     ${f.plan_id ? '' : ui.estado('Sin plan del ciclo', { tono: 'aviso' })}
+    ${f.preguntas.length > 0
+      ? ui.estado(f.preguntas.length === 1 ? '1 pregunta pendiente' : `${f.preguntas.length} preguntas pendientes`, { tono: 'aviso' })
+      : ''}
     ${f.responsable_id ? '' : ui.estado('Sin responsable', { tono: 'aviso' })}
     ${ui.etiquetaContactoDirecto(f)}`;
 }
@@ -213,6 +217,12 @@ export function unClub({ usuario, csrf, avisos, datos }) {
     ${ronda ? html`<div class="barrida__avance">${avance(datos.cobertura)}</div>` : ''}
     ${f ? '' : ui.aviso('Este club no entra en la barrida: está inactivo o es solo de BAFI.', { tono: 'aviso' })}
     ${f ? html`<div class="barrida">${resumen({ f, csrf, datos, usuario })}${acciones({ f, csrf, datos, usuario })}</div>` : ''}
+    ${tarjetaPreguntas({
+      preguntas: datos.preguntas,
+      csrf,
+      puede: datos.puedeTrabajar,
+      accion: (id) => enlace(`/barrida/clubes/${club.id}/preguntas/${id}`),
+    })}
     ${datos.gestiones.length > 0 ? ultimas(datos.gestiones) : ''}`;
 
   return pagina({

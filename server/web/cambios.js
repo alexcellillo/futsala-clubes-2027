@@ -42,6 +42,7 @@ const CAMPOS = {
   motivo_excepcion: 'Motivo de excepción',
   medio: 'Por dónde fue el contacto',
   resultado: 'Cómo salió',
+  respuesta: 'Qué respondió el club',
   proxima_accion: 'Próxima acción',
   proxima_fecha: 'Para cuándo',
   proximo_contacto: 'Próximo contacto',

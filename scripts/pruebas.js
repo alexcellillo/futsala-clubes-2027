@@ -2958,11 +2958,11 @@ seccion('27. La misma aplicación corre en Cloudflare');
   });
   acepta('Una base sin barrida se actualiza sola', () => abrirBase());
   ok(
-    'Se agregan las tres tablas y siguen los usuarios',
-    uno("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('gestion', 'barrida_ronda', 'barrida_revision')").n === 3 &&
+    'Se agregan las cuatro tablas y siguen los usuarios',
+    uno("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('gestion', 'barrida_ronda', 'barrida_revision', 'pregunta_evento')").n === 4 &&
       uno('SELECT count(*) AS n FROM usuario').n === 4,
   );
-  ok('El respaldo las incluye', ['gestion', 'barrida_ronda', 'barrida_revision'].every((t) => exportar.TABLAS.includes(t)));
+  ok('El respaldo las incluye', ['gestion', 'barrida_ronda', 'barrida_revision', 'pregunta_evento'].every((t) => exportar.TABLAS.includes(t)));
 
   const [dire, ayu, mira, cal] = ['dire', 'ayu', 'mira', 'cal'].map((id) => uno('SELECT * FROM usuario WHERE id = ?', id));
   ejecutar(
@@ -3210,6 +3210,68 @@ seccion('27. La misma aplicación corre en Cloudflare');
   const huella = (texto) => createHash('sha256').update(matriz(texto).map((f) => f.map(Number).join('')).join('\n')).digest('hex').slice(0, 16);
   ok('El dibujo del QR no cambió', huella('https://futsalagestion.com.ar/h/7KQ4M2') === '45f5fcf7680eb925' && huella('x'.repeat(100)) === '898a791db8daf879');
   rechaza('Un texto que no entra se rechaza', () => matriz('x'.repeat(107)), 'no entra');
+
+  seccion('Preguntas pendientes por club');
+  const preguntas = await import('../server/dominio/preguntas.js');
+  const florida = alta('Club con dudas', '2');
+  const suPlan = planes.crear(dire, florida.id, {});
+  const [masc, fem, vet] = ['Masculino', 'Femenino', 'Veteranos'].map((nombre) => planes.agregarDisciplina(dire, suPlan.id, { disciplina: nombre }));
+  const hecha = reuniones.crear(dire, suPlan.id, { fecha: sumarDias(hoy(), -1), hora: '15:00', director1_id: 'dire', acta_responsable_id: 'ayu' });
+  reuniones.programar(dire, hecha.id);
+  const escribir = (usuario, extra) =>
+    enviar(usuario, `/reuniones/${hecha.id}/acta`, {
+      version: String(reuniones.obtener(hecha.id).version),
+      delegados_presentes: 'Delegado', acta: 'Se habló', devolucion_club: 'Bien', proximo_paso: 'Llamar', ...extra,
+    });
+  const pendientes = () => preguntas.dePlan(suPlan.id).pendientes.map((p) => p.disciplina).join();
+  const inicial = {
+    [`acordado_${masc.id}`]: 'a confirmar', [`duda_antes_${masc.id}`]: '', [`duda_${masc.id}`]: '1',
+    [`acordado_${fem.id}`]: 'Mantiene', [`duda_antes_${fem.id}`]: '',
+    [`acordado_${vet.id}`]: '', [`duda_antes_${vet.id}`]: '',
+  };
+  await escribir(ayu, inicial);
+  ok('Antes de hacer la reunión no hay nada que preguntar', pendientes() === '');
+  reuniones.marcarRealizada(dire, hecha.id);
+  ok('Pregunta lo marcado con dudas y lo que quedó en blanco, no lo acordado', pendientes() === 'Masculino,Veteranos', pendientes());
+  ok('La barrida lo cuenta y lo lista', fila(florida.id).preguntas.length === 2 && barrida.filtrar(barrida.panorama().filas, { lista: 'con-preguntas' }).map((f) => f.id).includes(florida.id));
+  await escribir(ayu, { ...inicial, [`duda_antes_${masc.id}`]: '1', [`duda_${masc.id}`]: '' });
+  ok('Sacar la casilla saca la pregunta', pendientes() === 'Veteranos');
+  await escribir(ayu, inicial);
+  const actaVista = String((await abrir(ayu, `/reuniones/${hecha.id}`)).cuerpo);
+  ok('La casilla se ve puesta al volver a abrir el acta', actaVista.includes(`name="duda_antes_${masc.id}" value="1"`) && /name="duda_[^"]+" value="1" checked/.test(actaVista));
+
+  const antesDeResponder = fotoDeParticipacion();
+  const responder = (usuario, detalle, desde = `/clubes/${florida.id}`, respuesta = 'Arma dos categorías') =>
+    enviar(usuario, `${desde}/preguntas/${detalle.id}`, { respuesta });
+  await responder(mira, vet);
+  ok('Consulta no responde', pendientes() === 'Masculino,Veteranos');
+  await responder(ayu, vet, undefined, '  ');
+  ok('Una respuesta vacía tampoco', pendientes() === 'Masculino,Veteranos');
+  const volvio = await responder(ayu, vet, `/barrida/clubes/${florida.id}`);
+  ok('Responder cierra la pregunta y vuelve a la misma pantalla', pendientes() === 'Masculino' && destino(volvio) === `/barrida/clubes/${florida.id}#preguntas`, destino(volvio));
+  ok('Queda quién y qué', preguntas.dePlan(suPlan.id).respondidas[0].respuesta.creado_por_nombre === 'Persona ayu' && consultas.historialGeneral({ tipo: 'pregunta.respondida' }).length === 1);
+  rechaza('No se responde dos veces', () => preguntas.responder(ayu, vet.id, { respuesta: 'Otra cosa' }), 'ya no está pendiente');
+  rechaza('Ni lo que ya estaba acordado', () => preguntas.responder(ayu, fem.id, { respuesta: 'Otra cosa' }), 'ya no está pendiente');
+  ok('Responder no cambia plan, acuerdos ni reconfirmación', fotoDeParticipacion() === antesDeResponder);
+
+  preguntas.responder(ayu, masc.id, { respuesta: 'Mantiene Zona B' });
+  await escribir(ayu, { ...inicial, [`duda_antes_${masc.id}`]: '1' });
+  ok('Un acta abierta desde antes no vuelve a abrir lo respondido', pendientes() === '');
+  await escribir(ayu, inicial);
+  ok('Pero se puede volver a marcar a propósito', pendientes() === 'Masculino');
+  reuniones.enviarActaARevision(ayu, hecha.id);
+  acepta('Lo pendiente no traba la aprobación', () => reuniones.aprobarActa(dire, hecha.id));
+  acepta('Con el acta aprobada se puede responder', () => preguntas.responder(dire, masc.id, { respuesta: 'Elite A' }));
+  rechaza('Una respuesta no se modifica', () => ejecutar("UPDATE pregunta_evento SET respuesta = 'x'"), 'no se modifica');
+  rechaza('Ni se borra', () => ejecutar('DELETE FROM pregunta_evento'), 'no se borra');
+  ejecutar('UPDATE club SET contacto_directo = 1 WHERE id = ?', florida.id);
+  rechaza('En un club de contacto directo responde Dirección', () => preguntas.responder(ayu, vet.id, { respuesta: 'Algo' }), 'Dirección');
+  const conFicha = todos('SELECT * FROM reconfirmacion').find((r) => r.plan_id === plan.id);
+  ejecutar("INSERT INTO pregunta_evento (id, detalle_id, reunion_id, tipo, creado_en, creado_por_id) VALUES ('m', ?, ?, 'duda', ?, 'dire')", disciplina.id, reunion.id, ahora());
+  const enFicha = String((await abrir(ayu, `/reconfirmacion/${conFicha.id}`)).cuerpo);
+  ok('La reconfirmación muestra lo que falta preguntar', enFicha.includes(`/reconfirmacion/${conFicha.id}/preguntas/${disciplina.id}`));
+  const pantallasConPreguntas = [`/clubes/${florida.id}`, `/barrida/clubes/${florida.id}`, '/barrida?ver=todos&lista=con-preguntas'];
+  for (const ruta of pantallasConPreguntas) ok(`Abre ${ruta.split('/')[1]} con lo respondido`, (await abrir(mira, ruta)).estado === 200);
 }
 
 // --- Respaldo diario ---------------------------------------------------------

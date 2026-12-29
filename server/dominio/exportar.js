@@ -23,6 +23,7 @@ export const TABLAS = [
   'gestion',
   'barrida_ronda',
   'barrida_revision',
+  'pregunta_evento',
 ];
 
 // Con qué entra cada uno no sale nunca de la base: ni el hash de la contraseña ni la cuenta

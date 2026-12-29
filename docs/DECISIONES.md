@@ -352,6 +352,11 @@ Decidido con Alex el 29/12/2026.
   formas de ingreso. Se recuerda 30 minutos, en ese navegador, solo el código de seis
   caracteres y nunca una dirección, para que el ingreso no pueda llevar a otro sitio.
 - **El QR se dibuja acá** (`server/lib/qr.js`), sin dependencias ni servicios externos.
+- **Lo que quedó en blanco en una reunión realizada es una pregunta pendiente** (Alex,
+  29/12/2026). Se calcula, no se guarda. Lo escrito con dudas ("a confirmar") se marca con una
+  casilla en el acta. En `pregunta_evento` queda la marca y la respuesta, sin modificar nunca
+  una fila. Responder no toca el acta, ni aprobada ni en borrador: si cambia un acuerdo, se
+  confirma en la reconfirmación.
 - Quedan para después: zonas por equipo, foto de la hoja y lectura con IA.
 
 ## Lo que no se hizo a propósito

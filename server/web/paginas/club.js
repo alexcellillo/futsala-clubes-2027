@@ -1,4 +1,5 @@
 import { html, parrafos } from '../html.js';
+import { tarjetaPreguntas } from './preguntas.js';
 import * as ui from '../ui.js';
 import { pagina } from '../layout.js';
 import { fechaCorta, fechaHoraCorta } from '../../lib/fechas.js';
@@ -107,6 +108,13 @@ function conPlan({ usuario, csrf, datos, esDireccion, puedeEscribir }) {
           ? ui.aviso('', { tono: 'aviso', titulo: 'Falta para cerrar el año con este club', lista: datos.faltantesParaCerrar })
           : ui.aviso('Están todas las condiciones para cerrar.', { tono: 'exito' })}
         ${esDireccion ? accionesDelPlan({ csrf, plan, datos }) : ''}`,
+    })}
+
+    ${tarjetaPreguntas({
+      preguntas: datos.preguntas,
+      csrf,
+      puede: datos.puedeResponder,
+      accion: (id) => `/clubes/${club.id}/preguntas/${id}`,
     })}
 
     ${tarjetaReuniones({ csrf, datos, puedeEscribir, usuario })}
@@ -773,6 +781,9 @@ const EVENTOS = {
   'reconfirmacion.reabierta': 'Reconfirmación reabierta',
   'reconfirmacion.reprogramada': 'Nueva fecha para reconfirmar',
   'gestion.cargada': 'Gestión con el club',
+  'pregunta.marcada': 'Marcado como “Queda por preguntar”',
+  'pregunta.desmarcada': 'Ya no queda por preguntar',
+  'pregunta.respondida': 'El club respondió una pregunta pendiente',
   'barrida.revisado': 'Revisado en la barrida (no confirma su participación)',
   'barrida.pendiente': 'Vuelto a pendiente en la barrida',
   'barrida.abierta': 'Ronda de barrida abierta',
