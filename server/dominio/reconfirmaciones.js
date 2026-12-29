@@ -217,6 +217,50 @@ export function reprogramar(actor, fichaId, datos) {
   });
 }
 
+/** La única fecha de seguimiento de una ficha abierta: el próximo contacto o, si no hubo, la prevista. */
+export function proximaFecha(ficha) {
+  return ficha.proximo_contacto || ficha.fecha_prevista;
+}
+
+/** Si la ficha sigue en juego: sin resultado aprobado y con el plan abierto. */
+export function enCurso(ficha) {
+  return !ficha.validada_en && ficha.plan_estado !== 'Cerrada' && ficha.plan_estado !== 'Archivada';
+}
+
+/** Mueve la fecha de seguimiento desde la barrida, sin registrar un contacto. */
+export function moverProximaFecha(actor, fichaId, { fecha, version = null }) {
+  const ficha = exigir(fichaId);
+  if (!ficha.proximo_contacto) return reprogramar(actor, fichaId, { fecha_prevista: fecha, version });
+  exigirEscritura(actor, 'reprogramar la reconfirmación');
+  exigirEditable(ficha);
+  const nueva = v.fecha(fecha, 'La próxima fecha', { obligatorio: true });
+  if (ficha.fecha_contacto && nueva < ficha.fecha_contacto) {
+    throw new ErrorNegocio('El próximo contacto no puede ser anterior a la fecha de contacto.');
+  }
+  return enTransaccion(() => {
+    const guardado = actualizar({
+      tabla: 'reconfirmacion',
+      id: ficha.id,
+      campos: { proximo_contacto: nueva },
+      version,
+      etiquetas: { proximo_contacto: 'Próximo contacto' },
+      volverA: `/reconfirmacion/${ficha.id}`,
+    });
+    registrar({
+      actor,
+      tipo: 'reconfirmacion.reprogramada',
+      entidad: 'reconfirmacion',
+      entidadId: ficha.id,
+      planId: ficha.plan_id,
+      reunionId: ficha.reunion_id,
+      reconfirmacionId: ficha.id,
+      datosAnteriores: { proximo_contacto: ficha.proximo_contacto },
+      datosPosteriores: { proximo_contacto: nueva },
+    });
+    return guardado;
+  });
+}
+
 function exigirEditable(ficha) {
   if (ficha.validada_en) {
     throw new ErrorNegocio('El resultado final está aprobado y bloqueado. Dirección puede reabrirlo con motivo.');

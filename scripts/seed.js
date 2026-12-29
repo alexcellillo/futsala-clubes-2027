@@ -12,6 +12,7 @@ import * as planes from '../server/dominio/planes.js';
 import * as reuniones from '../server/dominio/reuniones.js';
 import * as bafi from '../server/dominio/bafi.js';
 import * as ligas from '../server/dominio/ligas.js';
+import * as barrida from '../server/dominio/barrida.js';
 import * as compromisos from '../server/dominio/compromisos.js';
 import * as reconfirmaciones from '../server/dominio/reconfirmaciones.js';
 import { registrarConflicto } from '../server/dominio/conflictos.js';
@@ -45,6 +46,7 @@ clubConActaEnRevision();
 clubEnBorrador();
 clubSinPlan();
 reunionesDeBafi();
+rondaDeBarrida();
 
 console.log('');
 console.log('Datos ficticios cargados.');
@@ -356,4 +358,20 @@ function reunionesDeBafi() {
   ligas.guardarOfrecidas(equipo.ayudante, 'bafi', hecha.id, { liga_liga: '1', liga_bafi: '1' });
   bafi.crear(direccion, { ...datos, club_id: segundo, fecha: sumarDias(hoy(), 2), hora: '19:00' });
   console.log('Dos reuniones de BAFI, una con Futsala ofrecida.');
+}
+
+/** Una ronda de la barrida empezada: un club ya revisado y otro con el seguimiento cargado. */
+function rondaDeBarrida() {
+  barrida.abrirRonda(direccion, { nombre: 'DEMO — Ronda 1' });
+  const [revisado, contactado] = barrida.filtrar(barrida.panorama().filas);
+  barrida.guardar(equipo.ayudante, revisado.id, {}, { revisar: true });
+  barrida.guardar(equipo.ayudante, contactado.id, {
+    ultima_gestion: '',
+    medio: 'WhatsApp',
+    resultado: 'Espera respuesta',
+    nota: 'DEMO — Le mandamos la propuesta.',
+    proxima_accion: 'DEMO — Llamar si no contesta',
+    proxima_fecha: contactado.fichaAbierta ? contactado.proxima.fecha : sumarDias(hoy(), 3),
+  });
+  console.log('Ronda de barrida abierta, con un club revisado.');
 }

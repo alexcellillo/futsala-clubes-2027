@@ -35,6 +35,7 @@ export function exigir(id) {
 /** Listado con el plan del ciclo, avance y próxima acción ya resueltos. */
 /** En qué punto del circuito está cada club, para filtrar la lista. */
 export const AVANCES = [
+  { valor: 'sin-plan', texto: 'Sin plan del ciclo' },
   { valor: 'sin-reunion', texto: 'Sin reunión todavía' },
   { valor: 'agendada', texto: 'Con reunión programada' },
   { valor: 'sin-acta', texto: 'Reunión hecha, acta sin aprobar' },
@@ -42,7 +43,7 @@ export const AVANCES = [
   { valor: 'reconfirmado', texto: 'Resultado final validado' },
 ];
 
-function avanceDe(f) {
+export function avanceDe(f) {
   if (f.recon_validada_en) return 'reconfirmado';
   if (f.actas_validadas > 0) return 'acta-aprobada';
   if (f.reuniones_realizadas > 0) return 'sin-acta';
@@ -103,7 +104,8 @@ export function listar({
     .filter((f) => (termino ? f.nombre_norm.includes(termino) || v.normalizar(f.localidad).includes(termino) : true))
     .filter((f) => (estado ? (f.plan_estado || 'Sin plan') === estado : true))
     .filter((f) => (prioridad ? String(f.prioridad ?? '') === prioridad : true))
-    .filter((f) => (avance ? f.plan_id && avanceDe(f) === avance : true))
+    // Un club sin plan tampoco tuvo reunión: "Sin reunión todavía" lo incluye.
+    .filter((f) => (avance === 'sin-plan' ? !f.plan_id : avance ? avanceDe(f) === avance : true))
     .filter((f) =>
       responsable === 'ninguno' ? !f.responsable_id : responsable ? f.responsable_id === responsable : true,
     )
@@ -224,6 +226,32 @@ export function editarContacto(actor, clubId, datos) {
       entidadId: club.id,
       datosAnteriores: soloContacto(club),
       datosPosteriores: soloContacto(guardado),
+    });
+    return guardado;
+  });
+}
+
+/** Quién atiende al club, sin tener que abrir el resto de sus datos. */
+export function asignarResponsable(actor, clubId, datos) {
+  exigirDireccion(actor, 'asignar el responsable de un club');
+  const club = exigir(clubId);
+  const responsableId = v.texto(datos.responsable_id);
+  return enTransaccion(() => {
+    const guardado = actualizar({
+      tabla: 'club',
+      id: club.id,
+      campos: { responsable_id: responsableId },
+      version: datos.version ?? null,
+      etiquetas: ETIQUETAS,
+      volverA: `/clubes/${club.id}`,
+    });
+    registrar({
+      actor,
+      tipo: 'club.editado',
+      entidad: 'club',
+      entidadId: club.id,
+      datosAnteriores: { responsable_id: club.responsable_id },
+      datosPosteriores: { responsable_id: responsableId },
     });
     return guardado;
   });

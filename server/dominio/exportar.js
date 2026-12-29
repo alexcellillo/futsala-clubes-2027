@@ -20,6 +20,9 @@ export const TABLAS = [
   'unidad_responsable',
   'reunion_bafi',
   'club_liga',
+  'gestion',
+  'barrida_ronda',
+  'barrida_revision',
 ];
 
 // Con qué entra cada uno no sale nunca de la base: ni el hash de la contraseña ni la cuenta

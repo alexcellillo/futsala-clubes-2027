@@ -9,7 +9,7 @@ import * as v from '../lib/validar.js';
 import * as clubes from './clubes.js';
 import { registrar } from './registro.js';
 
-const ANIO = 2027;
+export const ANIO = 2027;
 
 /** De qué agenda es la reunión: la columna que la guarda y cómo se llega a su club. */
 const AGENDAS = {

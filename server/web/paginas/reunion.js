@@ -21,7 +21,7 @@ export function render({ usuario, csrf, avisos, datos }) {
         ${ui.estado(`Acta: ${reunion.acta_estado}`, {
           tono: actaBloqueada ? 'exito' : reunion.acta_estado === 'Para revisar' ? 'aviso' : 'neutro',
         })}
-        ${ui.enlace(`/clubes/${reunion.club_id}/imprimir`, 'Imprimir / PDF', {
+        ${ui.enlace(`/reuniones/${reunion.id}/imprimir`, 'Imprimir / PDF', {
           clase: 'boton boton--secundario boton--chico',
         })}`,
       cuerpo: html`
